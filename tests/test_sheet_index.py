@@ -1,6 +1,6 @@
 import unittest
 
-from hvac_pdf_ocr import PageResult, classify_document
+from hvac_pdf_ocr import PageResult, classify_document, is_title_block_point, unrotate_point
 
 
 class SheetIndexTest(unittest.TestCase):
@@ -43,6 +43,22 @@ class SheetIndexTest(unittest.TestCase):
         self.assertEqual(pages[2].categories, ["floorplan"])
         self.assertEqual(pages[2].classification_source, "page_heading")
         self.assertIsNone(pages[2].index_page)
+
+    def test_labeled_title_block_wins_over_other_edge_numbers(self):
+        index = PageResult(1, False, text="SHEET LIST\nM-101 HVAC FLOOR PLAN\nMH-2.01 RISER DIAGRAM")
+        sheet = PageResult(2, False, title_block_lines=["M-101", "SHEET NO: MH – 2 . 01"])
+        classify_document([index, sheet])
+        self.assertEqual(sheet.sheet_numbers, ["MH-2.01"])
+        self.assertEqual(sheet.categories, ["diagram"])
+
+    def test_right_angle_coordinates_on_non_square_pages(self):
+        expected = {0: (30, 70), 90: (70, 170), 180: (270, 130), 270: (230, 30)}
+        for turn, point in expected.items():
+            with self.subTest(turn=turn):
+                self.assertEqual(unrotate_point(30, 70, 300, 200, turn), point)
+        for x, y in [(6, 100), (295, 100), (130, 3), (130, 190)]:
+            self.assertTrue(is_title_block_point(x, y, 300, 200))
+        self.assertFalse(is_title_block_point(150, 100, 300, 200))
 
     def test_portrait_and_landscape_size_are_not_classification_evidence(self):
         pages = [

@@ -54,11 +54,13 @@ jobs:
           tag_name: latest
           name: HVAC OCR Studio (Windows Desktop)
           body: |
-            Native Windows desktop app using the exact same UI as the web app, powered by lossless vector-preserving multi-core OCR and native PDF Bookmarks.
+            Navigate mechanical plan sets by drawing index, sheet type, and equipment tag. Export a PDF for Bluebeam Revu with native bookmarks and editable highlights.
 
             **How to use:**
             1. Download `HVAC_OCR_Studio_Windows.zip` below.
             2. Right-click -> **Extract All**.
             3. Open `HVAC_OCR_Studio` and run `HVAC_OCR_Studio.exe`.
+
+            [Workflow and Revu guide](https://github.com/Ccriske/hvac-ocr-studio#process-a-plan-set)
           files: HVAC_OCR_Studio_Windows.zip
           make_latest: true

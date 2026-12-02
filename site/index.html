@@ -60,10 +60,6 @@
       Use existing PDF text only
     </label>
     <span class="ml-2 text-slate-500">For PDFs saved after Bluebeam Revu OCR.</span>
-    <label class="ml-4 inline-flex items-center gap-2">
-      <input id="highlightBookmarks" type="checkbox" class="accent-amber-500">
-      Highlight bookmarked sheet numbers and equipment tags
-    </label>
   </div>
 
   <!-- Slim Progress Strip -->
@@ -94,9 +90,9 @@
   <section id="emptyState" class="flex-1 flex items-center justify-center p-6">
     <div class="w-full max-w-lg text-center space-y-6">
       <div class="space-y-2">
-        <h1 class="text-2xl font-semibold tracking-tight text-slate-900">Make HVAC plans &amp; specs searchable</h1>
+        <h1 class="text-2xl font-semibold tracking-tight text-slate-900">Find sheets and equipment in HVAC plan sets</h1>
         <p class="text-sm text-slate-500">
-          Runs locally in your browser using parallel OCR. Automatically classifies floor plans, schedules, title blocks, control diagrams, and sequences of operations.
+          Open a plan or spec PDF to find sheets, follow equipment references, and export bookmarks and highlights for Bluebeam Revu.
         </p>
       </div>
 
@@ -269,11 +265,11 @@
       const EQUIPMENT_TAG_RE = /\b(AHU|RTU|VAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|FTR|CUH|B|P)-\d{1,4}[A-Z]?\b/gi;
       const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b/gi;
       const CSI_DIV23_RE = /\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b/gi;
-      const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)[-–— ]?\d{1,4}(?:\.\d{1,3})?[A-Z]?`;
+      const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
       const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
       const INDEX_ROW_RE = new RegExp(String.raw`^(${SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$`, 'i');
       const INDEX_HEADING_RE = /^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?(?:DRAWING\s+(?:INDEX|LIST)|SHEET\s+(?:INDEX|LIST)(?:\s+SCHEDULE)?|(?:INDEX|LIST)\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
-      const INDEX_COLUMNS_RE = /^(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#|ID)\s*[:|\-]?\s*(?:(?:SHEET|DRAWING)\s*)?(?:TITLE|NAME|DESCRIPTION)\s*$/i;
+      const INDEX_COLUMNS_RE = /^(?:SHEET|DRAWING)\b\s*(?:NO\.?|NUMBER|#|ID)\s*[:|\-]?\s*(?:(?:SHEET|DRAWING)\s*)?(?:TITLE|NAME|DESCRIPTION)\s*$/i;
       const SHEET_REFERENCE_RE = /\b(?:SEE|REFER TO|CONTINUED ON|SHOWN ON|PER\s+(?:SHEET|DRAWING))\b/i;
       const DIV23_SECTION_RE = /^SECTION\s+23\s?\d{2}\s?\d{2}\b/i;
 
@@ -306,7 +302,6 @@
       const el = {
         emptyState: document.getElementById('emptyState'),
         existingTextOnly: document.getElementById('existingTextOnly'),
-        highlightBookmarks: document.getElementById('highlightBookmarks'),
         workbench: document.getElementById('workbench'),
         dropZone: document.getElementById('dropZone'),
         pdfInput: document.getElementById('pdfInput'),
@@ -389,11 +384,9 @@
         return 'fine';
       }
 
-      function analyzeStructure(lines, canvasW, canvasH, pageW, pageH) {
+      function analyzeStructure(lines, canvasH, pageH) {
         const scaleY = pageH / Math.max(1, canvasH);
-        const isLandscape = pageW > pageH;
         const fontLines = [];
-        const titleBlockLines = [];
         const scheduleLines = [];
 
         for (const ln of (lines || [])) {
@@ -401,18 +394,14 @@
           if (!txt || !ln.bbox) continue;
           const hPt = Math.max(4, (ln.bbox.y1 - ln.bbox.y0) * scaleY);
           const tier = classifyFontTier(hPt);
-          const xNorm = ln.bbox.x0 / Math.max(1, canvasW);
-          const yNorm = ln.bbox.y0 / Math.max(1, canvasH);
-          const inTb = (isLandscape && xNorm >= 0.78) || (isLandscape && xNorm >= 0.65 && yNorm >= 0.78);
 
           fontLines.push({ text: txt, fontPt: Number(hPt.toFixed(1)), tier });
-          if (inTb) titleBlockLines.push(txt);
-          if (!inTb && /\b(SCHEDULE|CFM|GPM|TONS?|MBH|ESP|HP|AHU-\d|RTU-\d|VAV-\d|EF-\d)\b/i.test(txt)) {
+          if (/\b(SCHEDULE|CFM|GPM|TONS?|MBH|ESP|HP|AHU-\d|RTU-\d|VAV-\d|EF-\d)\b/i.test(txt)) {
             scheduleLines.push(txt);
           }
         }
 
-        return { fontLines, titleBlockLines, scheduleLines };
+        return { fontLines, scheduleLines };
       }
 
       const TITLE_CATEGORIES = [
@@ -452,27 +441,52 @@
         return categories.includes('control_diagram') ? categories.filter((c) => c !== 'diagram') : categories;
       }
 
+      const TITLE_BLOCK_MARGIN = 0.24;
+      const SHEET_LABEL_RE = /^(?:SHEET|DRAWING)\b\s*(?:NO\.?|NUMBER|#|ID)?\s*[:#]?\s*/i;
+
+      function isTitleBlockPoint(x, y, width, height) {
+        return x >= 0 && x <= width && y >= 0 && y <= height
+          && Math.min(x / width, 1 - x / width, y / height, 1 - y / height) <= TITLE_BLOCK_MARGIN;
+      }
+
+      function sheetCandidate(line, index) {
+        if (line.length > 135 || SHEET_REFERENCE_RE.test(line)) return null;
+        const label = line.match(SHEET_LABEL_RE);
+        const clean = label ? line.slice(label[0].length) : line;
+        const numbers = [...clean.matchAll(SHEET_NO_RE)];
+        if (numbers.length !== 1) return null;
+        const match = numbers[0];
+        const number = match[0].toUpperCase().replace(/\s*([-–—.])\s*/g, '$1');
+        const rest = (clean.slice(0, match.index) + ' ' + clean.slice(match.index + match[0].length)).replace(/^[\s:|–—-]+|[\s:|–—-]+$/g, '');
+        if (label && !clean.slice(0, match.index).replace(/[\s:|–—-]/g, '')) return { number, rank: 3 };
+        if (!rest) return { number, rank: 2 };
+        const indexed = index?.get(sheetKey(number));
+        if ((indexed && rest.toLowerCase().includes(indexed.title.toLowerCase())) || categoriesForTitle(rest, number).length) {
+          return { number, rank: 1 };
+        }
+        return null;
+      }
+
       function identifySheet(lines, titleBlock, label, index) {
         if (new RegExp(`^${SHEET_ID}$`, 'i').test(label)) return label.toUpperCase();
         const edges = [...lines.slice(0, 7), ...lines.slice(-7)];
-        for (const [evidence, allowTitle] of [[titleBlock, true], [edges, false], [edges, true]]) {
+        for (const evidence of [titleBlock, edges]) {
           const candidates = new Map();
+          let bestRank = 0;
           for (const line of evidence) {
-            if (line.length > 135 || SHEET_REFERENCE_RE.test(line)) continue;
-            const clean = line.replace(/^(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#)?\s*[:#]?\s+/i, '');
-            const numbers = [...clean.matchAll(SHEET_NO_RE)];
-            if (numbers.length !== 1) continue;
-            const match = numbers[0];
-            const number = match[0].toUpperCase();
-            const key = sheetKey(number);
-            const rest = (clean.slice(0, match.index) + ' ' + clean.slice(match.index + number.length)).replace(/^[\s:|–—-]+|[\s:|–—-]+$/g, '');
-            const indexed = index.get(key);
-            if (!rest || (allowTitle && (
-              (indexed && rest.toLowerCase().includes(indexed.title.toLowerCase())) || categoriesForTitle(rest, number).length
-            ))) candidates.set(key, number);
+            const candidate = sheetCandidate(line, index);
+            if (!candidate || candidate.rank < bestRank) continue;
+            if (candidate.rank > bestRank) {
+              candidates.clear();
+              bestRank = candidate.rank;
+            }
+            candidates.set(sheetKey(candidate.number), candidate.number);
           }
           if (candidates.size === 1) return candidates.values().next().value;
-          if (candidates.size) return '';
+          if (candidates.size) {
+            const indexed = [...candidates].filter(([key]) => index?.has(key));
+            return indexed.length === 1 ? indexed[0][1] : '';
+          }
         }
         return '';
       }
@@ -565,6 +579,70 @@
         return pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false });
       }
 
+      function unrotatePoint(x, y, width, height, turn) {
+        switch (turn) {
+          case 90: return [y, height - x];
+          case 180: return [width - x, height - y];
+          case 270: return [width - y, x];
+          default: return [x, y];
+        }
+      }
+
+      function makePerimeter(canvas) {
+        const { width, height } = canvas;
+        const mx = Math.round(width * TITLE_BLOCK_MARGIN);
+        const my = Math.round(height * TITLE_BLOCK_MARGIN);
+        const frame = document.createElement('canvas');
+        frame.width = width;
+        frame.height = height;
+        const ctx = frame.getContext('2d');
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, width, height);
+        for (const [x, y, w, h] of [[0, 0, width, my], [0, height - my, width, my],
+          [0, my, mx, height - 2 * my], [width - mx, my, mx, height - 2 * my]]) {
+          ctx.drawImage(canvas, x, y, w, h, x, y, w, h);
+        }
+        return frame;
+      }
+
+      function rotatedCanvas(source, turn) {
+        const quarter = turn % 180;
+        const rotated = document.createElement('canvas');
+        rotated.width = quarter ? source.height : source.width;
+        rotated.height = quarter ? source.width : source.height;
+        const ctx = rotated.getContext('2d');
+        ctx.translate(rotated.width / 2, rotated.height / 2);
+        ctx.rotate(turn * Math.PI / 180);
+        ctx.drawImage(source, -source.width / 2, -source.height / 2);
+        return rotated;
+      }
+
+      function collectOcrLines(data, width, height, turn) {
+        const lines = [];
+        for (const { text, bbox, confidence, words } of data.lines) {
+          const clean = text.trim();
+          if (!clean || !bbox) continue;
+          const rank = sheetCandidate(clean)?.rank || 0;
+          if (turn && (confidence < (rank ? 48 : 65) || !/[a-z0-9]{2}/i.test(clean))) continue;
+          const a = unrotatePoint(bbox.x0, bbox.y0, width, height, turn);
+          const b = unrotatePoint(bbox.x1, bbox.y1, width, height, turn);
+          const box = { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
+          const edge = isTitleBlockPoint((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, width, height);
+          lines.push({
+            text: clean, bbox: box, edge, turn, score: confidence + 24 * rank + (turn ? 0 : 5),
+            words: words.map(({ text, bbox }) => ({ text, bbox }))
+          });
+        }
+        return lines;
+      }
+
+      function overlapsOcrLine(a, b) {
+        const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+        const h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+        if (w <= 0 || h <= 0) return false;
+        return w * h >= 0.55 * Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
+      }
+
       async function recognizePages(pdfDoc, pages, signal) {
         signal.throwIfAborted();
         if (!pages.length) return;
@@ -594,7 +672,7 @@
               workSignal.throwIfAborted();
               const info = pages[started++];
               const page = await pdfDoc.getPage(info.pageNum);
-              const scale = Math.min(165 / 72, 2600 / Math.max(info.pageW, info.pageH));
+              const scale = Math.min(190 / 72, 3600 / Math.max(info.pageW, info.pageH));
               const viewport = page.getViewport({ scale });
               const canvas = document.createElement('canvas');
               canvas.width = Math.ceil(viewport.width);
@@ -616,24 +694,38 @@
                 failed,
                 aborted
               ]);
-              const { data: main } = await recognize(canvas, landscape ? '11' : '3');
-              // Keep plain text and bounding boxes. Tesseract's objects reference the entire OCR tree.
-              const boxes = (items) => items.map(({ text, bbox }) => ({ text, bbox }));
-              info.ocr = { text: main.text.trim(), words: boxes(main.words), lines: boxes(main.lines), viewport };
-              if (landscape) {
-                const cropX = Math.floor(canvas.width * 0.8);
-                const crop = document.createElement('canvas');
-                crop.width = canvas.height;
-                crop.height = canvas.width - cropX;
-                const tbCtx = crop.getContext('2d');
-                tbCtx.translate(crop.width, 0);
-                tbCtx.rotate(Math.PI / 2);
-                tbCtx.drawImage(canvas, cropX, 0, crop.height, crop.width, 0, 0, crop.height, crop.width);
-                const { data } = await recognize(crop, '6');
-                info.ocr.titleBlock = { cropX, height: canvas.height, lines: boxes(data.lines), words: boxes(data.words) };
+              const { width, height } = canvas;
+              const frame = makePerimeter(canvas);
+              const { data: main } = await recognize(info.titleBlockOnly ? frame : canvas, landscape || info.titleBlockOnly ? '11' : '3');
+              const lines = collectOcrLines(main, width, height, 0);
+              const primaryTitle = identifySheet([], lines.filter((line) => line.edge).map((line) => line.text), '');
+              const searchInterior = !primaryTitle && !readSheetIndex(main.text).size
+                && !lines.slice(0, 6).some((line) => DIV23_SECTION_RE.test(line.text));
+              for (const turn of [90, 180, 270]) {
+                workSignal.throwIfAborted();
+                const rotated = rotatedCanvas(searchInterior ? canvas : frame, turn);
+                const { data } = await recognize(rotated, '11');
+                rotated.width = rotated.height = 0;
+                for (const line of collectOcrLines(data, width, height, turn)) {
+                  if (line.edge || (searchInterior && sheetCandidate(line.text)?.rank === 3)) {
+                    line.edge = true;
+                    lines.push(line);
+                  }
+                }
               }
+              const edges = [];
+              const native = new Set(info.nativeEdges.map((line) => line.text.trim().toUpperCase().replace(/\s+/g, ' ')));
+              for (const line of lines.filter((line) => line.edge).sort((a,b) => b.score - a.score)) {
+                if (info.titleBlockOnly && native.has(line.text.toUpperCase().replace(/\s+/g, ' '))) continue;
+                if (!edges.some((other) => overlapsOcrLine(line.bbox, other.bbox))) edges.push(line);
+              }
+              const selectedEdges = new Set(edges);
+              const selected = lines.filter((line) => selectedEdges.has(line) || (
+                !info.titleBlockOnly && !line.edge && !edges.some((other) => other.turn && overlapsOcrLine(line.bbox, other.bbox))
+              ));
+              info.ocr = { selected, edges, viewport, width, height };
               completed += 1;
-              updateProgress(25 + Math.round(62 * completed / pages.length), `OCR finished ${completed} of ${pages.length} scanned page(s)...`);
+              updateProgress(25 + Math.round(62 * completed / pages.length), `OCR finished ${completed} of ${pages.length} page(s)...`);
             }
           } finally {
             if (worker) await worker.terminate();
@@ -720,8 +812,10 @@
               for (const hit of hits) {
                 const isSheet = sheet && sheetKey(hit[0]) === sheetKey(sheet);
                 const key = isSheet ? sheet : hit[0].toUpperCase();
-                const [vx] = viewport.convertToViewportPoint(x, y);
-                const priority = isSheet && vx >= 0.72 * viewport.width ? 2 : 1;
+                const [vx, vy] = viewport.convertToViewportPoint(x, y);
+                const edge = isTitleBlockPoint(vx, vy, viewport.width, viewport.height);
+                const rank = isSheet ? sheetCandidate(item.str.trim())?.rank || 0 : 0;
+                const priority = rank * 2 + (isSheet && edge ? 1 : 0) + 1;
                 if ((refs.get(key)?.priority || 0) >= priority) continue;
                 const start = item.width * measure.measureText(item.str.slice(0, hit.index)).width / textWidth;
                 const end = item.width * measure.measureText(item.str.slice(0, hit.index + hit[0].length)).width / textWidth;
@@ -882,8 +976,6 @@
         el.btnCancel.disabled = false;
         el.btnNewFile.disabled = true;
         el.existingTextOnly.disabled = true;
-        const highlightBookmarks = el.highlightBookmarks.checked;
-        el.highlightBookmarks.disabled = true;
         let nativeJobId;
         let previewTask;
 
@@ -928,7 +1020,7 @@
             const report = await response.json();
             if (!response.ok) throw new Error(report.error);
             nativeJobId = null;
-            await hydrateFromNativeReport(report, signal, highlightBookmarks);
+            await hydrateFromNativeReport(report, signal);
             return;
           }
 
@@ -951,8 +1043,24 @@
               const [x, y] = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
               return { text: it.str, bbox: { x0: x, y0: y - it.height, y1: y } };
             });
-            const info = { pageNum, pageW: viewport.width, pageH: viewport.height, nativeText, nativeLines };
-            if (!existingTextOnly && nativeText.length < 80) ocrPages.push(info);
+            const nativeEdges = nativeLines.filter(({ bbox, text }) =>
+              isTitleBlockPoint(bbox.x0, bbox.y1, viewport.width, viewport.height) || sheetCandidate(text.trim())?.rank === 3
+            );
+            const info = { pageNum, pageW: viewport.width, pageH: viewport.height, nativeText, nativeLines, nativeEdges, titleBlockOnly: false };
+            if (!existingTextOnly) {
+              if (nativeText.length < 80) {
+                ocrPages.push(info);
+              } else if (!identifySheet([], nativeEdges.map((line) => line.text), pageLabels?.[pageNum - 1] || '')
+                  && !readSheetIndex(nativeText).size) {
+                const operators = await page.getOperatorList();
+                const { paintImageXObject, paintInlineImageXObject, paintInlineImageXObjectGroup, paintImageXObjectRepeat } = pdfjsLib.OPS;
+                if (operators.fnArray.some((op) => [paintImageXObject, paintInlineImageXObject, paintInlineImageXObjectGroup, paintImageXObjectRepeat].includes(op))) {
+                  info.titleBlockOnly = true;
+                  ocrPages.push(info);
+                }
+              }
+            }
+            page.cleanup();
             pageMeta.push(info);
             updateProgress(5 + Math.round(pageNum / total * 18), `Inspected page ${pageNum} of ${total}...`);
           }
@@ -969,38 +1077,36 @@
           for (const info of pageMeta) {
             let finalText = info.nativeText;
             let lines = info.nativeLines;
-            let rotatedLines = [];
             const { ocr } = info;
-            if (ocr) {
+            if (ocr?.selected.length) {
               const page = pages[info.pageNum - 1];
-              if (ocr.text) {
-                const hasNative = info.nativeText && !info.nativeText.split('\n').every((line) => ocr.text.includes(line));
-                finalText = hasNative ? info.nativeText + '\n' + ocr.text : ocr.text;
-                lines = ocr.lines;
+              const recognized = ocr.selected.map((line) => line.text).join('\n');
+              const hasNative = info.nativeText && !info.nativeText.split('\n').every((line) => recognized.includes(line));
+              finalText = hasNative ? info.nativeText + '\n' + recognized : recognized;
+              lines = ocr.selected;
+              const byTurn = new Map();
+              for (const { turn, words } of ocr.selected) {
+                if (!byTurn.has(turn)) byTurn.set(turn, []);
+                byTurn.get(turn).push(...words);
               }
-              const toPdf = (x, y) => ocr.viewport.convertToPdfPoint(x, y);
-              if (ocr.words.length) addInvisibleWords(page, helvetica, ocr.words, toPdf);
-              const tb = ocr.titleBlock;
-              if (tb) {
-                rotatedLines = tb.lines.map((line) => line.text.trim()).filter((line) => line.replace(/[^A-Za-z0-9]/g, '').length >= 3);
-                if (rotatedLines.length) {
-                  finalText = (finalText + '\n\n[TITLE BLOCK]\n' + rotatedLines.join('\n')).trim();
-                  addInvisibleWords(page, helvetica, tb.words, (x, y) => toPdf(tb.cropX + y, tb.height - x));
-                }
+              for (const [turn, words] of byTurn) {
+                addInvisibleWords(page, helvetica, words, (x, y) => {
+                  const [px, py] = unrotatePoint(x, y, ocr.width, ocr.height, turn);
+                  return ocr.viewport.convertToPdfPoint(px, py);
+                });
               }
             }
-
             const entities = extractEntities(finalText);
-            const struct = analyzeStructure(
-              lines, ocr?.text ? ocr.viewport.width : info.pageW, ocr?.text ? ocr.viewport.height : info.pageH,
-              info.pageW, info.pageH
-            );
-            struct.titleBlockLines = [...new Set([...rotatedLines, ...struct.titleBlockLines])];
+            const textHeight = ocr?.selected.length ? ocr.viewport.height : info.pageH;
+            const struct = analyzeStructure(lines, textHeight, info.pageH);
+            struct.titleBlockLines = [...new Set([
+              ...(ocr?.edges.map((line) => line.text) || []), ...info.nativeEdges.map((line) => line.text)
+            ])];
             state.results.push({
               pageNumber: info.pageNum,
               pageLabel: pageLabels?.[info.pageNum - 1] || '',
               ocrWarning: existingTextOnly && !finalText ? 'No existing text. Run OCR in Revu or HVAC OCR Studio.' : '',
-              ocrApplied: Boolean(ocr?.words.length || rotatedLines.length),
+              ocrApplied: Boolean(ocr?.selected.length),
               text: finalText,
               ...entities,
               ...struct
@@ -1009,9 +1115,7 @@
           classifyDocument(state.results);
           buildNativePdfBookmarks(outPdf, state.results, pages);
           const searchable = await outPdf.save();
-          state.searchablePdfBytes = highlightBookmarks
-            ? await addBookmarkHighlights(searchable, state.results, signal)
-            : searchable;
+          state.searchablePdfBytes = await addBookmarkHighlights(searchable, state.results, signal);
           if (state.searchablePdfBytes !== searchable) {
             const markedPreview = openPreview(state.searchablePdfBytes);
             state.pdfDocProxy = await markedPreview.promise;
@@ -1045,7 +1149,6 @@
           state.controller = null;
           el.btnNewFile.disabled = false;
           el.existingTextOnly.disabled = false;
-          el.highlightBookmarks.disabled = false;
         }
       }
 
@@ -1227,7 +1330,7 @@
                   <button type="button" data-jump-page="${r.pageNumber}" class="jump-link text-blue-600 hover:underline">Open Sheet</button>
                 </div>
                 <div class="p-3 space-y-1 mono text-xs text-slate-700">
-                  ${r.titleBlockLines.length ? r.titleBlockLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('') : '<span class="text-slate-400 font-sans">No title block strip detected on this page.</span>'}
+                  ${r.titleBlockLines.length ? r.titleBlockLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('') : '<span class="text-slate-400 font-sans">No title block text detected on this page.</span>'}
                 </div>
               </div>`)
             .join('');
@@ -1370,7 +1473,7 @@
         return (state.fileName || 'hvac_document').replace(/\.pdf$/i, '');
       }
 
-      async function hydrateFromNativeReport(rep, signal, highlightBookmarks) {
+      async function hydrateFromNativeReport(rep, signal) {
         if (!rep?.pdf_base64) throw new Error('The desktop engine returned an empty result.');
         const bin = atob(rep.pdf_base64);
         const bytes = new Uint8Array(bin.length);
@@ -1395,7 +1498,7 @@
           titleBlockLines: pg.title_block_lines || [],
           scheduleLines: pg.schedule_lines || []
         }));
-        state.searchablePdfBytes = highlightBookmarks ? await addBookmarkHighlights(bytes, state.results, signal) : bytes;
+        state.searchablePdfBytes = await addBookmarkHighlights(bytes, state.results, signal);
         state.pdfDocProxy = await openPreview(state.searchablePdfBytes).promise;
         signal.throwIfAborted();
         state.activeCategory = 'all';
