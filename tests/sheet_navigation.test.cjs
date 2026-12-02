@@ -14,9 +14,9 @@ test('pairs index columns using their display rows after border and out-of-order
     word('SHEET', 410, 58), word('LIST', 440, 58),
     word('SHEET', 300, 80), word('NUMBER', 330, 80),
     word('SHEET', 490, 80), word('NAME', 520, 80),
-    word('EQUIPMENT', 400, 134), word('SCHEDULE', 450, 134),
+    word('[EQUIPMENT', 400, 134), word('SCHEDULE', 450, 134),
     word('M-101', 300, 110), word('HVAC FLOOR PLAN', 400, 110),
-    word('M601', 300, 134), word('REVERSED CHARACTERS', 600, 134, 95, 10, false),
+    word('[M601', 300, 134), word('REVERSED CHARACTERS', 600, 134, 95, 10, false),
     word('M-999', 760, 134)
   ];
   const rows = readTable([...border, ...field], 1000, 700);

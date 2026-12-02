@@ -10,6 +10,7 @@
   const centerY = (box) => (box.y0 + box.y1) / 2;
   const height = (box) => box.y1 - box.y0;
   const clean = (text) => text.trim().replace(/\s+/g, ' ');
+  const cellText = (text) => clean(text).replace(/^[|\[\]]+\s*|\s*[|\[\]]+$/g, '');
   const key = (text) => text.toUpperCase().replace(/[-–—\s]/g, '');
   const normalize = (text) => clean(text).toUpperCase().replace(/\s*([-–—.])\s*/g, '$1');
 
@@ -53,16 +54,16 @@
       const right = Math.min(width, title.x1 + width * 0.17,
         ...tables.filter((table) => table.number.x0 > title.x1 && Math.abs(centerY(table.number) - centerY(number)) < height(number) * 2)
           .map((table) => table.number.x0 - height(number)));
-      const ids = text.filter((part) => sheetNumber.test(part.text) && part.y0 >= number.y1 - 2 &&
+      const ids = text.filter((part) => sheetNumber.test(cellText(part.text)) && part.y0 >= number.y1 - 2 &&
         part.x0 >= left && part.x0 <= number.x1 && part.x1 < title.x1);
       const tableRows = [];
       for (const id of ids) {
         const parts = text.filter((part) => part.x0 >= id.x1 - 1 && part.x1 <= right && part !== id &&
           Math.abs(part.baseline - id.baseline) <= Math.max(3, height(id) * 0.34))
           .sort((a, b) => a.x0 - b.x0);
-        const description = clean(parts.map((part) => part.text).join(' '));
+        const description = clean(parts.map((part) => cellText(part.text)).join(' '));
         if (!/[A-Z]{2}/i.test(description) || description.length > 170) continue;
-        tableRows.push({ number: normalize(id.text), title: description, rect: id.rect });
+        tableRows.push({ number: normalize(cellText(id.text)), title: description, rect: id.rect });
       }
       if (tableRows.length < (heading ? 2 : 4)) continue;
       for (const row of tableRows) {
