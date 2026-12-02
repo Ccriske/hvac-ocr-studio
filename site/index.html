@@ -47,20 +47,18 @@
         <p id="outputName" class="filename"></p>
         <div class="actions">
           <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
-          <button id="btnNewFile" class="secondary" type="button">Choose another PDF</button>
+          <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.</p>
-        <details class="reports">
-          <summary>Download reports</summary>
-          <div class="report-actions">
-            <button id="btnDownloadTakeoff" class="secondary" type="button">Controls takeoff CSV</button>
-            <button id="btnDownloadCsv" class="secondary" type="button">Extracted pages CSV</button>
-            <button id="btnDownloadJson" class="secondary" type="button">JSON</button>
-            <button id="btnDownloadTxt" class="secondary" type="button">TXT</button>
-          </div>
-        </details>
+        <div class="auxiliary">
+          <button id="btnNewFile" class="text-button" type="button">Choose another PDF</button>
+          <details class="reports">
+            <summary>Review processing details</summary>
+            <button id="btnDownloadJson" class="text-button" type="button">Download JSON report</button>
+          </details>
+        </div>
       </section>
       <p id="processingError" role="alert" class="error" hidden></p>
       <p id="notice" role="status" class="notice"></p>

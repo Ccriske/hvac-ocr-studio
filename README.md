@@ -7,7 +7,7 @@
 1. Select **Choose PDF** or drop a single plan PDF onto the page. Processing starts automatically. **Try the sample** runs a synthetic set with a drawing index, schedules, and rotated title blocks.
 2. The progress display shows the current step and gives you a **Cancel** button.
 3. Select **Download PDF** once the file is ready. Open it in Bluebeam Revu to view the sheets, use the bookmarks, and review the markups. The export preserves page order, vector drawings, and existing bookmarks. The result summary reports how many sheets were identified and how many drawing index links are available.
-4. Expand **Download reports** for the controls takeoff CSV, extracted pages CSV, JSON, or TXT. The JSON includes the parsed drawing index and flags detected rows with unresolved or duplicate sheet matches.
+4. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
 
 ## Open the export in Bluebeam Revu
 
@@ -21,7 +21,7 @@
 
 In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
 
-Download **Controls takeoff CSV** for an estimator worksheet. It lists scope reference rows and one row per exact equipment tag, with sheet IDs and PDF page numbers grouped by source type. It flags spelling variants, existing-equipment notation, demolition-sheet mentions, and missing schedule evidence where detected. Equipment references can include interlocks and common details on the same page. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity**, **BidTracer system or assembly**, and **Estimator notes** columns start blank.
+Download **Controls takeoff CSV** for an estimator worksheet. It includes one row per exact equipment tag found on a schedule, schematic, sequence, or points-list sheet, with references grouped by source type. The PDF preserves source bookmarks and adds the Controls Takeoff and Drawing Index groups, or a drawing sheet list when the index has no usable links. Equipment highlights are limited to schedules, schematics, and points lists. It flags spelling variants, existing-equipment notation, demolition-sheet mentions, and missing schedule evidence where detected. Equipment references can include interlocks and common details on the same page. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
 

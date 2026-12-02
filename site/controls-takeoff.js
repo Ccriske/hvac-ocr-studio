@@ -21,11 +21,11 @@
   };
   const boilerplate = /\b(?:REFER TO|SEE (?:THE |OTHER )?SHEETS?|GENERAL NOTES SHEETS?|SHOWN ON|PROVIDE A|SHALL)\b/i;
   const controlsSpec = /^SECTION\s+23\s?09\s?\d{2}(?:\.\d{2})?\b/i;
+  const equipmentKinds = ['schedule', 'schematic', 'sequence', 'points'];
+  const highlightKinds = ['schedule', 'schematic', 'points'];
   const estimateHeaders = [
-    'Record type', 'Equipment tag or scope', 'Schedules', 'Control schematics',
-    'Sequences of operation', 'Points lists', 'Controls notes and legends',
-    'Controls specifications', 'Other drawing references', 'Review',
-    'Verified quantity', 'BidTracer system or assembly', 'Estimator notes'
+    'Equipment tag', 'Schedules', 'Control schematics', 'Sequences of operation',
+    'Points lists', 'Review', 'Verified quantity', 'BidTracer system or assembly'
   ];
 
   function pageEvidence(result) {
@@ -70,7 +70,7 @@
       const demolition = /\b(?:DEMO|DEMOLITION)\b/i.test(result.inferredTitle);
       for (const tag of new Set(result.tags)) {
         if (!equipment.has(tag)) equipment.set(tag, []);
-        equipment.get(tag).push({ page, existing: existingTags.has(tag), demolition, kinds: evidence.map((item) => item.kind) });
+        equipment.get(tag).push({ page, pageNumber: result.pageNumber, existing: existingTags.has(tag), demolition, kinds: evidence.map((item) => item.kind) });
         const key = tag.replace(/-0+(?=\d)/, '-');
         if (!variations.has(key)) variations.set(key, new Set());
         variations.get(key).add(tag);
@@ -78,28 +78,29 @@
     }
 
     const rows = [];
-    for (const ref of references) {
-      const columns = Array(7).fill('');
-      columns[['schedule','schematic','sequence','points','notes','specification'].indexOf(ref.kind)] = ref.page;
-      rows.push(['Scope reference', ref.heading, ...columns, 'Verify applicable scope and shared or typical systems', '', '', '']);
-    }
+    const highlightTags = new Map();
     for (const tag of [...equipment.keys()].sort((a,b) => a.localeCompare(b, 'en', { numeric: true }))) {
       const refs = equipment.get(tag);
-      const byKind = (kind) => refs.filter((ref) => ref.kinds.includes(kind)).map((ref) => ref.page).join('; ');
-      const review = ['Page mentions only. Confirm ownership and quantity.'];
+      const evidence = refs.filter((ref) => ref.kinds.some((kind) => equipmentKinds.includes(kind)));
+      if (!evidence.length) continue;
+      // Single-letter tags are also used for callouts and OCR can mistake them for equipment.
+      if (/^[BP]-/.test(tag) && evidence.length < 2 && !evidence[0].kinds.includes('schedule')) continue;
+      const byKind = (kind) => evidence.filter((ref) => ref.kinds.includes(kind)).map((ref) => ref.page).join('; ');
+      const review = [];
       const related = [...variations.get(tag.replace(/-0+(?=\d)/, '-'))].filter((candidate) => candidate !== tag);
-      if (related.length) review.push(`Check tag spelling against ${related.join(', ')}.`);
-      if (!byKind('schedule')) review.push('No detected schedule mention.');
-      if (refs.some((ref) => ref.existing)) review.push('Existing notation found.');
-      if (refs.some((ref) => ref.demolition)) review.push('Appears on a demolition sheet.');
-      if (refs.some((ref) => ref.kinds.length > 1)) review.push('Check whether shared or typical details apply.');
-      rows.push([
-        'Equipment tag', tag, ...['schedule','schematic','sequence','points','notes','specification'].map(byKind),
-        refs.filter((ref) => !ref.kinds.length).map((ref) => ref.page).join('; '), review.join(' '), '', '', ''
-      ]);
+      if (related.length) review.push(`Verify tag against ${related.join(', ')}.`);
+      const existing = refs.filter((ref) => ref.existing || ref.demolition).map((ref) => ref.page);
+      if (existing.length) review.push(`Existing or demolition reference: ${existing.join('; ')}.`);
+      rows.push([tag, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
+
+      for (const ref of evidence) {
+        if (!ref.kinds.some((kind) => highlightKinds.includes(kind))) continue;
+        if (!highlightTags.has(ref.pageNumber)) highlightTags.set(ref.pageNumber, new Set());
+        highlightTags.get(ref.pageNumber).add(tag);
+      }
     }
 
-    return { references, rows, headers: estimateHeaders };
+    return { references, rows, headers: estimateHeaders, highlightTags };
   }
 
   function csvCell(value) {

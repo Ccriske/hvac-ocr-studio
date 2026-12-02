@@ -19,19 +19,6 @@
   const SHEET_REFERENCE_RE = /\b(?:SEE|REFER TO|CONTINUED ON|SHOWN ON|PER\s+(?:SHEET|DRAWING))\b/i;
   const DIV23_SECTION_RE = /^SECTION\s+23\s?\d{2}\s?\d{2}\b/i;
 
-  const CAT_LABELS = {
-    floorplan: 'Floor Plan',
-    control_diagram: 'Control Diagram',
-    sequence_of_ops: 'Sequence of Ops',
-    diagram: 'Diagram',
-    schedule: 'Schedule',
-    spec: 'Spec',
-    sheet_index: 'Drawing Index',
-    detail: 'Detail',
-    general: 'General Notes & Legends',
-    unclassified: 'Unclassified'
-  };
-
   const state = {
     fileName: '',
     searchablePdfBytes: null,
@@ -46,8 +33,7 @@
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'exportGroup', 'outputName', 'resultSummary', 'resultWarning',
-    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadCsv', 'btnDownloadJson',
-    'btnDownloadTxt', 'processingError', 'notice'
+    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
   ].map((id) => [id, document.getElementById(id)]));
 
   function sanitizeWinAnsi(str) {
@@ -561,7 +547,9 @@
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
       }
       const takeoff = buildTakeoff(results);
-      buildNativePdfBookmarks(output, results, pages, takeoff);
+      const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
+        row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
+      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks);
       updateProgress(97, 'Adding drawing index links and highlighted references...');
       for (const result of results) {
         signal.throwIfAborted();
@@ -569,7 +557,7 @@
         const sheet = result.sheets[0];
         const field = positions.get(result.pageNumber);
         if (sheet && field) refs.set(sheet, { ...field, priority: 100 });
-        const tags = new Set(result.tags);
+        const tags = takeoff.highlightTags.get(result.pageNumber) || new Set();
         const addSheetByText = sheet && !field && !spatialSet;
         if (tags.size || addSheetByText) {
           const previewPage = await preview.getPage(result.pageNumber);
@@ -657,47 +645,32 @@
     }
   }
 
-  function buildNativePdfBookmarks(pdf, results, pages, takeoff) {
+  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks) {
     const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
     const ctx = pdf.context;
-    const sections = [
-      ['Drawing Index', (r) => r.categories.includes('sheet_index')],
-      ['Drawing Sheets', (r) => r.sheets.length && !r.categories.includes('sheet_index')],
-      ['Floor Plans', (r) => r.categories.includes('floorplan')],
-      ['Schedules', (r) => r.categories.includes('schedule')],
-      ['Control Diagrams', (r) => r.categories.includes('control_diagram')],
-      ['Sequence of Operations', (r) => r.categories.includes('sequence_of_ops')],
-      ['All Diagrams & Schematics', (r) => r.isAnyDiagram],
-      ['Specifications (Div 23)', (r) => r.categories.includes('spec')],
-      ['Details', (r) => r.categories.includes('detail')],
-      ['General Notes & Legends', (r) => r.categories.includes('general')]
-    ].map(([title, matches]) => ({
-      title,
-      children: results.filter(matches).map((r) => ({
-        title: `${r.sheets[0] ? '[' + r.sheets[0] + '] ' : ''}${r.inferredTitle} (p.${r.pageNumber})`,
-        page: r.pageNumber
-      }))
-    })).filter((section) => section.children.length);
-
+    const sections = [];
     const scope = Object.entries(HvacControlsTakeoff.kinds).map(([kind, title]) => ({
       title,
       children: takeoff.references.filter((ref) => ref.kind === kind).map((ref) => ({
         title: `${ref.page} · ${ref.heading}`, page: ref.pageNumber
       }))
     })).filter((group) => group.children.length);
-    if (scope.length) sections.splice(0, 0, { title: 'Controls Takeoff', children: scope });
+    if (scope.length) sections.push({ title: 'Controls Takeoff', children: scope });
 
-    const tags = new Map();
-    for (const r of results) {
-      for (const tag of r.tags) {
-        if (!tags.has(tag)) tags.set(tag, []);
-        tags.get(tag).push({ title: `${r.sheets[0] || CAT_LABELS[r.categories[0]] || 'Sheet'} (p.${r.pageNumber})`, page: r.pageNumber });
-      }
+    const index = results.filter((result) => result.categories.includes('sheet_index'));
+    if (index.length === 1) {
+      sections.push({ title: 'Drawing Index', page: index[0].pageNumber });
+    } else if (index.length > 1) {
+      sections.push({ title: 'Drawing Index', children: index.map(({pageNumber}) => ({
+        title: `PDF p. ${pageNumber}`, page: pageNumber
+      })) });
     }
-    if (tags.size) sections.push({
-      title: 'Equipment Cross-Reference',
-      children: [...tags.keys()].sort().map((tag) => ({ title: tag, children: tags.get(tag) }))
-    });
+    if (!hasIndexLinks) {
+      const identified = results.filter((result) => result.sheets.length && !result.categories.includes('sheet_index'));
+      if (identified.length) sections.push({ title: 'Drawing Sheets', children: identified.map((result) => ({
+        title: `${result.sheets[0]} · ${result.inferredTitle}`, page: result.pageNumber
+      })) });
+    }
     if (!sections.length) return;
 
     const outlines = PDFName.of('Outlines');
@@ -847,11 +820,11 @@
     state.searchablePdfBytes = output.bytes;
     state.results = output.results;
     state.takeoff = output.takeoff;
+    el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
     el.outputName.textContent = `${baseStem()}_searchable.pdf`;
-    const identified = output.results.filter((page) => page.sheets.length).length;
     el.resultSummary.textContent = [
       formatCount(output.results.length, 'page processed', 'pages processed'),
-      formatCount(identified, 'sheet identified', 'sheets identified'),
+      formatCount(new Set(output.takeoff.references.map((ref) => ref.pageNumber)).size, 'controls reference page'),
       formatCount(output.indexLinks, 'index link')
     ].join(' · ');
     const review = output.results.flatMap((page) => page.indexRows).filter((row) => !row.page).length;
@@ -1120,11 +1093,6 @@
     }
   });
 
-  el.btnDownloadTxt.addEventListener('click', () => {
-    const txt = state.results.map((r) => `=== PAGE ${r.pageNumber} ===\n${r.text}\n`).join('\n');
-    triggerDownload(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `${baseStem()}_text.txt`);
-  });
-
   el.btnDownloadJson.addEventListener('click', () => {
     const payload = {
       source_file: state.fileName,
@@ -1148,13 +1116,4 @@
     triggerDownload(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_controls_takeoff.csv`);
   });
 
-  el.btnDownloadCsv.addEventListener('click', () => {
-    const header = ['page_number', 'categories', 'inferred_title', 'sheet_numbers', 'equipment_tags', 'capacities', 'csi_sections', 'title_block'];
-    const rows = state.results.map((r) =>
-      [r.pageNumber, r.categories.join('; '), r.inferredTitle, r.sheets.join('; '), r.tags.join('; '), r.capacities.join('; '), r.csi.join('; '), r.titleBlockLines.join(' | ')]
-        .map(csvCell)
-        .join(',')
-    );
-    triggerDownload(new Blob([[header.join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_extracted.csv`);
-  });
 })();
