@@ -1,0 +1,47 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+require('../site/sheet-navigation.js');
+const { readTable, fieldCandidates, resolveFields, equipmentAliases } = globalThis.HvacSheetNavigation;
+
+function word(text, x, y, width = text.length * 5, size = 10, horizontal = true) {
+  return { text, x0: x, x1: x + width, y0: y - size, y1: y, baseline: y, horizontal,
+    rect: [x, y - size, x + width, y] };
+}
+
+test('pairs index columns using their display rows after border and out-of-order text', () => {
+  const border = Array.from({ length: 23 }, (_, i) => word(String(i + 1), (i + 1) * 35, 15));
+  const field = [
+    word('SHEET', 410, 58), word('LIST', 440, 58),
+    word('SHEET', 300, 80), word('NUMBER', 330, 80),
+    word('SHEET', 490, 80), word('NAME', 520, 80),
+    word('EQUIPMENT', 400, 134), word('SCHEDULE', 450, 134),
+    word('M-101', 300, 110), word('HVAC FLOOR PLAN', 400, 110),
+    word('M601', 300, 134), word('REVERSED CHARACTERS', 600, 134, 95, 10, false),
+    word('M-999', 760, 134)
+  ];
+  const rows = readTable([...border, ...field], 1000, 700);
+  assert.deepEqual([...rows.keys()], ['M101', 'M601']);
+  assert.equal(rows.get('M601').title, 'EQUIPMENT SCHEDULE');
+  assert.deepEqual(rows.get('M101').rect, [300, 100, 325, 110]);
+});
+
+test('prefers the labeled field and rejects a repeating project number', () => {
+  const index = new Map([['CS110', {}], ['M100', {}]]);
+  const layouts = ['CS110', 'M-100', 'M-711', 'M-712', 'M-713'].map((id) => ({
+    candidates: fieldCandidates([
+      word('M2', 880, 460), word('SHEET', 900, 530), word('ID', 931, 530),
+      word('B1203', 900, 555, 45, 17), word(id, 886, 584, 67, 25),
+    ], 1000, 650)
+  }));
+  assert.deepEqual(resolveFields(layouts, index).map((part) => part.number),
+    ['CS110', 'M-100', 'M-711', 'M-712', 'M-713']);
+});
+
+test('requires schedule corroboration for an isolated OCR lookalike', () => {
+  const aliases = equipmentAliases([
+    { tags: ['AHU-01', 'AHU-1'], categories: ['schedule'] },
+    { tags: ['AHU-01', 'RTU-01'], categories: ['floorplan'] },
+    { tags: ['AHU-0T', 'RTU-0T', 'RTU-01'], categories: ['unclassified'] }
+  ]);
+  assert.deepEqual([...aliases], [['AHU-0T', 'AHU-01']]);
+});

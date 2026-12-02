@@ -543,6 +543,7 @@ def process_pdf_lossless(
     cancel_event: Optional[threading.Event] = None,
     *,
     existing_text_only: bool = False,
+    add_bookmarks: bool = True,
 ) -> dict:
     if output_pdf is None:
         output_pdf = input_pdf.with_name(f"{input_pdf.stem}_searchable.pdf")
@@ -673,8 +674,9 @@ def process_pdf_lossless(
             )
         )
 
-    classify_document(results)
-    add_engineering_bookmarks(writer, results)
+    if add_bookmarks:
+        classify_document(results)
+        add_engineering_bookmarks(writer, results)
     if cancel_event and cancel_event.is_set():
         raise RuntimeError("Cancelled by user.")
     output_pdf.parent.mkdir(parents=True, exist_ok=True)

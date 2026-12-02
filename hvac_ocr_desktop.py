@@ -114,6 +114,7 @@ class JobStore:
                         progress_cb=_on_prog,
                         cancel_event=cancel_event,
                         existing_text_only=existing_text_only,
+                        add_bookmarks=False,
                     )
                     if cancel_event.is_set():
                         return
@@ -167,6 +168,7 @@ def make_handler(html_path: Path, jobs: JobStore):
     token = uuid.uuid4().hex
     html = html_path.read_text(encoding="utf-8")
     marker = f'<meta name="hvac-native" content="{escape(token)}">'
+    navigation_js = html_path.with_name("sheet-navigation.js").read_bytes()
     body_html = html.replace("</head>", f"{marker}\n</head>", 1).encode("utf-8")
 
     class HvacRequestHandler(BaseHTTPRequestHandler):
@@ -201,6 +203,14 @@ def make_handler(html_path: Path, jobs: JobStore):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body_html)
+                return
+            if self.path == "/sheet-navigation.js":
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(navigation_js)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(navigation_js)
                 return
             if self.path == "/api/health":
                 self._send_json({"ok": True, "engine": "native"})
