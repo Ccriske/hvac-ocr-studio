@@ -1,84 +1,42 @@
-
 # HVAC OCR Studio
 
-A zero-clutter, lossless OCR and PDF bookmarking tool built specifically for HVAC/mechanical engineering plans and Division 23 specification packages.
+HVAC OCR Studio gives engineers a way to navigate mechanical drawings and Division 23 specifications. It reads the drawing index, organizes the sheets, and builds a bookmarked PDF for Bluebeam Revu. It uses existing PDF text where possible and runs local OCR where it needs to recover text.
 
-## Core Capabilities
+## Process a plan set
 
-* **Lossless Vector-Preserving PDF Output:** Keeps original CAD vector linework, hatches, and native fonts 100% crisp at any zoom level by overlaying only an invisible (`Tr 3`) searchable text layer—never re-rasterizing drawings to JPEG.
-* **Font-Matched Selectable Text:** Scales each invisible OCR word horizontally and vertically to match the exact baseline, height, and width of the underlying printed or CAD text.
-* **90° Vertical Title Block Handling:** Automatically crops right-edge vertical title blocks on landscape sheets (24"×36", 30"×42"), rotates them 90° clockwise for OCR, and maps the invisible searchable text back onto the vertical title block.
-* **Drawing Index Classification:** Uses sheet numbers and titles from the drawing index when available. For sheets without an index match, Studio looks for title-block text, a page heading, or a Division 23 section heading. Uncertain sheets appear under Unclassified.
-* **Native Hierarchical PDF Bookmarks (`/Outlines`):** Automatically embeds a structured bookmark tree that opens natively in Bluebeam Revu, Adobe Acrobat, Chrome, and Edge:
-  * **Drawing Index**
-  * **Floor Plans**
-  * **Schedules**
-  * **Control Diagrams**
-  * **Sequence of Operations**
-  * **All Diagrams & Schematics**
-  * **Specifications (Div 23)**
-  * **Equipment Cross-Reference** (`AHU-*`, `RTU-*`, `VAV-*`, `EF-*`, etc. linked directly to each sheet where they appear)
-* **Unified Web & Desktop Interface:** Both the browser app (GitHub Pages) and the Windows desktop app (`HVAC_OCR_Studio.exe` in an Edge or Chrome app window) share the same two-pane interface.
+1. Open the [web app](https://ccriske.github.io/hvac-ocr-studio/) or download `HVAC_OCR_Studio_Windows.zip` from [GitHub Releases](https://github.com/Ccriske/hvac-ocr-studio/releases/latest). On Windows, extract the full folder and run `HVAC_OCR_Studio.exe`. The desktop app uses a local engine and opens its workspace in an Edge or Chrome app window.
+2. Open a mechanical plan or spec PDF. **Load sample HVAC package** opens a synthetic set with a drawing index, schedules, and rotated title blocks.
+3. Use **Drawing Index**, the sheet categories, and **Equipment Links** to find pages. Search by sheet number, title, or extracted text. **Schedules** and **Title Blocks** show the relevant extracted lines. Review **Unclassified** for sheets the app could not identify with enough confidence.
+4. Select **Download PDF**. The export preserves the original page order, vector drawings, and existing bookmarks. The app adds HVAC bookmarks and editable highlight markups for the sheet number and one located occurrence of each equipment tag per page. CSV, JSON, and TXT are also available for review and downstream use.
 
----
+## Open the export in Bluebeam Revu
 
-## Project Structure
+- Press **Alt+B** to open the Bookmarks panel. The export groups drawings by type and includes an **Equipment Cross-Reference**. Expand an equipment tag such as `AHU-1` to jump to pages that mention it.
+- In the Markups List, look for the author **HVAC OCR Studio** to review, hide, or remove generated highlights. Highlights appear only where the app can locate the text on the PDF page.
+- If the team runs OCR in Revu, save the PDF from Revu, then select **Use existing PDF text only** in Studio before opening it. Studio builds the same bookmarks and highlights from the saved text. Pages without selectable text are identified in the workspace.
 
-The repository has a shared interface for the browser and Windows app:
+[Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
 
-```text
-HVAC OCR Studio/
-├── .github/
-│   └── workflows/
-│       ├── build-windows-exe.yml   # Builds & publishes Windows Desktop .zip to GitHub Releases
-│       └── deploy-pages.yml        # Auto-deploys site/index.html to GitHub Pages
-├── site/
-│   └── index.html                  # Unified UI (runs in-browser via WebAssembly OR inside pywebview)
-├── hvac_pdf_ocr.py                 # Native lossless OCR, rotated title block & PDF bookmark engine
-├── hvac_ocr_desktop.py             # Local desktop server and Edge/Chrome launcher
-├── build_exe.bat                   # Local Windows PyInstaller build script (--onedir)
-├── index.html                      # Redirect for repository-root previews
-└── README.md                       # Project documentation & changelog
-```
+## How sheet identification works
 
----
+Studio looks for a drawing index or sheet list and uses its sheet numbers and titles for matched pages. It matches using title-block text, PDF page labels, and distinctive headings. For sheets it cannot match to the index, it checks page headings and Division 23 section headings. A reference such as “See M-601” is treated as a reference, and conflicting or weak evidence can leave a page unclassified.
 
-## Usage
+Title-block OCR checks all four page edges on portrait and landscape sheets at 0°, 90°, 180°, and 270°. It also checks for explicitly labeled sheet numbers inside the page when edge text does not identify the sheet. A scanned title block can be recovered on a page with selectable body text. Low-resolution scans, ambiguous sheet numbers, and text split across unusual layouts can still require review.
 
-### 1. Browser App (GitHub Pages — Zero Installs)
-* **Live URL:** `https://ccriske.github.io/hvac-ocr-studio/`
-* Share directly in Microsoft Teams. No GitHub login or local install required.
-* Drop any HVAC plan or spec PDF to start parallel WebAssembly OCR immediately, browse extracted sheets/schedules/title blocks, and download the bookmarked searchable PDF, CSV, JSON, or TXT.
+## Data handling
 
-### 2. Windows Desktop App (Fast Multi-Core Native Engine)
-Best for large 50–200+ page mechanical drawing sets.
-* **Download:** `https://github.com/Ccriske/hvac-ocr-studio/releases/latest` → download `HVAC_OCR_Studio_Windows.zip` → right-click **Extract All** → run `HVAC_OCR_Studio.exe`.
-* **Local Build (Optional):** Install Python 3.11+ and Tesseract-OCR on Windows, then double-click `build_exe.bat`.
+The browser processes PDFs in memory. The desktop app uses a local server and temporary files on the same machine. Both interfaces load browser libraries from public CDNs. Project PDFs stay on the user's machine.
 
----
+## Build and verify
 
-### 3. Bluebeam Revu Workflow
+- `site/index.html` is the shared interface. It runs browser OCR and renders the desktop workflow and PDF highlights.
+- `hvac_pdf_ocr.py` is the native OCR, drawing classification, and PDF bookmark engine. `hvac_ocr_desktop.py` serves the interface and launches the desktop app window.
+- For a local Windows build, install Python 3.11 or later and Tesseract OCR, then run `build_exe.bat`. The portable build is under `dist\HVAC_OCR_Studio`.
+- Run `python -m unittest discover -s tests` from the repository root with the native engine's Python dependencies installed.
+- The GitHub Actions workflows deploy `site/` to GitHub Pages and build and publish the portable Windows ZIP from `main` when the relevant files change.
 
-1. For Revu OCR, open the source PDF in Revu and run **Document > OCR** or **Batch > OCR**. For mechanical sheets, consider **CAD Drawing** and **Detect Vertical Text**. Save the PDF.
-2. In HVAC OCR Studio, select **Use existing PDF text only**, then open the Revu-saved PDF. Studio uses the saved text, preserves existing bookmarks, and adds HVAC bookmarks. Pages with no saved text are identified in the workspace.
-3. To add PDF highlight markups, select **Highlight bookmarked sheet numbers and equipment tags** before opening your PDF in Studio. Studio marks the sheet number and one occurrence per referenced equipment tag on each page where it can locate the text.
-4. Download the bookmarked PDF, open it in Revu, and press **Alt+B** to view the native bookmarks. To review or remove generated highlights, look for **HVAC OCR Studio** in the Markups List. For automatic local OCR in Studio, leave **Use existing PDF text only** unchecked.
+## Changes
 
-[Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html)
-
----
-
-## IT & Data Privacy Notes
-
-* **100% Local Processing:** The browser processes PDFs in memory. The desktop app uses local temporary files while processing PDFs. Both interfaces currently load browser libraries from public CDNs.
-* **Public Repo Safety:** The GitHub repository contains only the generic application code—never project drawings or company data.
-* **Packaging:** The Windows desktop release uses PyInstaller `--onedir` (portable folder) rather than `--onefile` to avoid `%TEMP%` self-extraction patterns that commonly trigger corporate EDR/antivirus false positives.
-
----
-
-## Changelog
-
-* **v4.0 (2026-11-23):** Lossless vector-preserving PDF text overlay (zero raster blur), native hierarchical PDF Bookmarks (`/Outlines`) for Bluebeam/Acrobat, unified `pywebview` desktop UI matching GitHub Pages, `multiprocessing.freeze_support()` Windows `.exe` fix, structured Drive folder mirroring GitHub + `_archive/`.
-* **v3.0 (2026-11-23):** Parallel Tesseract worker pool + `4.0.0_fast` LSTM model, native-text auto-skip, clean minimal two-pane UI with zero checkboxes/dropdowns, GitHub Releases automated publishing.
-* **v2.0 (2026-11-23):** Added font-size classification, schedule & title-block isolation, 90° clockwise vertical title block OCR, and sheet/diagram cross-reference links.
-* **v1.0 (2026-11-19):** Initial Python CLI (`hvac_pdf_ocr.py`) and browser prototype.
+- **Title-block recognition and automatic highlights** expanded the layouts Studio checks and made editable PDF highlights part of each export.
+- **Drawing index classification** added index-based sheet identification, an Unclassified view, and more focused bookmark groups. [PR #2](https://github.com/Ccriske/hvac-ocr-studio/pull/2)
+- **PDF export and Revu workflow** preserved original bookmarks and links, improved rotated text alignment and cancellation, and added existing-text mode. [PR #1](https://github.com/Ccriske/hvac-ocr-studio/pull/1)

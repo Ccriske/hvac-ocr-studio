@@ -7,7 +7,7 @@ HVAC OCR Studio — Fast Lossless Vector-Preserving OCR & PDF Bookmarking Engine
   multiprocessing deadlocks.
 - Overlays invisible (Tr 3) font-matched OCR text directly onto untouched
   original vector PDF pages (zero raster blur).
-- Automatically rotates right-edge vertical title blocks 90° clockwise.
+- Reads title blocks on all four edges at upright, sideways, and upside-down orientations.
 - Embeds native hierarchical PDF Bookmarks (/Outlines) for Bluebeam / Acrobat.
 """
 
@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from PIL import ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 import pypdf
 import pypdfium2 as pdfium
 import pytesseract
@@ -55,7 +55,7 @@ AIRFLOW_CAPACITY_RE = re.compile(
     re.IGNORECASE,
 )
 CSI_DIV23_RE = re.compile(r"\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b", re.IGNORECASE)
-SHEET_ID = r"(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)[-–— ]?\d{1,4}(?:\.\d{1,3})?[A-Z]?"
+SHEET_ID = r"(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?"
 SHEET_NUMBER_RE = re.compile(rf"(?<!\w){SHEET_ID}(?![\w.]|[-–—]\d)", re.I)
 INDEX_HEADING_RE = re.compile(
     r"^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?"
@@ -155,32 +155,56 @@ def categories_for_title(title: str, number: str) -> List[str]:
     return categories
 
 
+SHEET_LABEL_RE = re.compile(r"^(?:SHEET|DRAWING)\b\s*(?:NO\.?|NUMBER|#|ID)?\s*[:#]?\s*", re.I)
+TITLE_BLOCK_MARGIN = 0.24
+
+
+def is_title_block_point(x: float, y: float, width: float, height: float) -> bool:
+    return (0 <= x <= width and 0 <= y <= height
+            and min(x / width, 1 - x / width, y / height, 1 - y / height) <= TITLE_BLOCK_MARGIN)
+
+
+def sheet_candidate(line: str, index: dict) -> tuple[str, int]:
+    if len(line) > 135 or SHEET_REFERENCE_RE.search(line):
+        return "", 0
+    label = SHEET_LABEL_RE.match(line)
+    clean = line[label.end():] if label else line
+    numbers = list(SHEET_NUMBER_RE.finditer(clean))
+    if len(numbers) != 1:
+        return "", 0
+    match = numbers[0]
+    number = re.sub(r"\s*([-–—.])\s*", r"\1", match.group().upper())
+    rest = (clean[:match.start()] + " " + clean[match.end():]).strip(" \t:|–—-")
+    if label and not clean[:match.start()].strip(" \t:|–—-"):
+        return number, 3
+    if not rest:
+        return number, 2
+    indexed = index.get(sheet_key(number))
+    if (indexed and indexed[1].casefold() in rest.casefold()) or categories_for_title(rest, number):
+        return number, 1
+    return "", 0
+
+
 def identify_sheet(lines: List[str], title_block: List[str], label: str, index: dict) -> str:
     if SHEET_NUMBER_RE.fullmatch(label):
         return label.upper()
     edge_lines = lines[:7] + lines[-7:]
-    # Title-block text and standalone IDs are stronger evidence than drawing callouts.
-    for evidence, allow_title in ((title_block, True), (edge_lines, False), (edge_lines, True)):
+    for evidence in (title_block, edge_lines):
         candidates = {}
+        best_rank = 0
         for line in evidence:
-            if len(line) > 135 or SHEET_REFERENCE_RE.search(line):
+            number, rank = sheet_candidate(line, index)
+            if not rank or rank < best_rank:
                 continue
-            line = re.sub(r"^\s*(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#)?\s*[:#]?\s+", "", line, flags=re.I)
-            numbers = list(SHEET_NUMBER_RE.finditer(line))
-            if len(numbers) != 1:
-                continue
-            match = numbers[0]
-            number = match.group().upper()
-            rest = (line[:match.start()] + " " + line[match.end():]).strip(" \t:|–—-").strip()
-            if not rest or (allow_title and (
-                sheet_key(number) in index and index[sheet_key(number)][1].casefold() in rest.casefold()
-                or categories_for_title(rest, number)
-            )):
-                candidates[sheet_key(number)] = number
+            if rank > best_rank:
+                candidates.clear()
+                best_rank = rank
+            candidates[sheet_key(number)] = number
         if len(candidates) == 1:
             return next(iter(candidates.values()))
         if candidates:
-            return ""
+            indexed = [number for key, number in candidates.items() if key in index]
+            return indexed[0] if len(indexed) == 1 else ""
     return ""
 
 
@@ -287,10 +311,81 @@ def build_invisible_text_overlay(
     return buf.getvalue()
 
 
+def unrotate_point(x: float, y: float, width: int, height: int, turn: int) -> tuple[float, float]:
+    # Map OCR pixels from a clockwise-rotated image to the displayed page.
+    return ((x, y), (y, height - x), (width - x, height - y), (width - y, x))[turn // 90]
+
+
+def perimeter_image(gray: Image.Image) -> Image.Image:
+    width, height = gray.size
+    mx, my = round(width * TITLE_BLOCK_MARGIN), round(height * TITLE_BLOCK_MARGIN)
+    mask = Image.new("L", gray.size, 255)
+    for box in ((0, 0, width, my), (0, height - my, width, height),
+                (0, my, mx, height - my), (width - mx, my, width, height - my)):
+        mask.paste(gray.crop(box), box[:2])
+    return mask
+
+
+@dataclass
+class OcrLine:
+    text: str
+    words: list
+    bbox: tuple
+    confidence: float
+    turn: int
+    edge: bool
+
+    @property
+    def score(self) -> float:
+        return self.confidence + 24 * sheet_candidate(self.text, {})[1] + (5 if self.turn == 0 else 0)
+
+
+def read_ocr_lines(image: Image.Image, turn: int, width: int, height: int, psm: int) -> List[OcrLine]:
+    data = pytesseract.image_to_data(image, lang="eng", config=f"--oem 3 --psm {psm}",
+                                    output_type=pytesseract.Output.DICT, timeout=30 if turn else 45)
+    groups: dict[Tuple[int, int, int], list] = {}
+    for i, raw in enumerate(data["text"]):
+        text = raw.strip()
+        if not text:
+            continue
+        x, y, w, h = (data[key][i] for key in ("left", "top", "width", "height"))
+        key = tuple(data[key][i] for key in ("block_num", "par_num", "line_num"))
+        groups.setdefault(key, []).append((text, x, y, w, h, float(data["conf"][i])))
+
+    lines = []
+    for words in groups.values():
+        text = " ".join(word[0] for word in words)
+        confidence = sum(word[5] for word in words) / len(words)
+        rank = sheet_candidate(text, {})[1]
+        if turn and (confidence < (48 if rank else 65) or not re.search(r"[a-z0-9]{2}", text, re.I)):
+            continue
+        left = min(word[1] for word in words)
+        top = min(word[2] for word in words)
+        right = max(word[1] + word[3] for word in words)
+        bottom = max(word[2] + word[4] for word in words)
+        a = unrotate_point(left, top, width, height, turn)
+        b = unrotate_point(right, bottom, width, height, turn)
+        x0, x1 = sorted((a[0], b[0]))
+        y0, y1 = sorted((a[1], b[1]))
+        edge = is_title_block_point((x0 + x1) / 2, (y0 + y1) / 2, width, height)
+        lines.append(OcrLine(text, words, (x0, y0, x1, y1), confidence, turn, edge))
+    return lines
+
+
+def overlaps_ocr_line(a: tuple, b: tuple) -> bool:
+    intersection = (min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1]))
+    if min(intersection) <= 0:
+        return False
+    smaller_area = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return intersection[0] * intersection[1] >= 0.55 * smaller_area
+
+
 def ocr_page_lossless(
     pdf_path: str,
     page_index: int,
     cancel_event: Optional[threading.Event] = None,
+    title_block_only: bool = False,
+    native_title_lines: tuple = (),
 ) -> Tuple[Optional[bytes], tuple, str, List[str], str]:
     if cancel_event and cancel_event.is_set():
         return None, (), "", [], ""
@@ -301,7 +396,7 @@ def ocr_page_lossless(
             try:
                 width_pt, height_pt = page.get_size()
                 # Cap raster size on large sheets while leaving the source PDF intact.
-                scale = min(165 / 72, 3200 / max(width_pt, height_pt))
+                scale = min(190 / 72, 3600 / max(width_pt, height_pt))
                 bitmap = page.render(scale=scale)
                 try:
                     img_w, img_h = bitmap.width, bitmap.height
@@ -328,98 +423,69 @@ def ocr_page_lossless(
     sx = width_pt / max(1, img_w)
     sy = height_pt / max(1, img_h)
 
-    psm = 11 if is_landscape else 3
+    perimeter = perimeter_image(gray)
+    turns = ((90, Image.Transpose.ROTATE_270), (180, Image.Transpose.ROTATE_180), (270, Image.Transpose.ROTATE_90))
+    warning = ""
+    psm = 11 if is_landscape or title_block_only else 3
     try:
-        data = pytesseract.image_to_data(
-            gray,
-            lang="eng",
-            config=f"--oem 3 --psm {psm}",
-            output_type=pytesseract.Output.DICT,
-            timeout=45,
-        )
+        lines = read_ocr_lines(perimeter if title_block_only else gray, 0, img_w, img_h, psm)
     except RuntimeError as exc:
         if str(exc) != "Tesseract process timeout":
             raise
-        return None, (), "", [], "OCR timed out on this page."
+        lines = []
+        warning = "OCR timed out on this page."
 
-    overlay_words: List[dict] = []
-    grouped_lines: dict[Tuple[int, int, int], list] = {}
-    tb_lines: List[str] = []
-
-    for i, raw in enumerate(data.get("text", [])):
-        txt = (raw or "").strip()
-        if not txt:
-            continue
-        left, top, w, h = data["left"][i], data["top"][i], data["width"][i], data["height"][i]
-        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
-        grouped_lines.setdefault(key, []).append((txt, left))
-        overlay_words.append({
-            "text": txt,
-            "x_pt": left * sx,
-            "y_pt": height_pt - (top + h) * sy,
-            "w_pt": w * sx,
-            "h_pt": h * sy,
-            "rot": 0,
-        })
-
-    line_texts: List[str] = []
-    for items in grouped_lines.values():
-        line_str = " ".join(it[0] for it in items)
-        min_x_norm = min(it[1] for it in items) / max(1, img_w)
-        line_texts.append(line_str)
-        if is_landscape and min_x_norm >= 0.80:
-            tb_lines.append(line_str)
-
-    full_text = "\n".join(line_texts)
-
-    warning = ""
-    # 90° clockwise rotation pass on right-edge vertical title block for landscape sheets
-    if is_landscape and not (cancel_event and cancel_event.is_set()):
-        crop_x = int(img_w * 0.80)
-        tb_crop = gray.crop((crop_x, 0, img_w, img_h))
-        tb_rot = tb_crop.rotate(-90, expand=True)
+    initial_text = "\n".join(line.text for line in lines)
+    # A clearly labeled sheet number can be inset. Search the full image when
+    # there is no initial title-block identity, without admitting body text as title evidence.
+    initial_id = identify_sheet([], [line.text for line in lines if line.edge], "", {})
+    search_interior = (not initial_id and not read_sheet_index(initial_text)
+                       and not any(DIV23_SECTION_RE.search(line.text) for line in lines[:6]))
+    for turn, transform in turns:
+        if cancel_event and cancel_event.is_set():
+            return None, (), "", [], ""
         try:
-            tb_data = pytesseract.image_to_data(
-                tb_rot,
-                lang="eng",
-                config="--oem 3 --psm 6",
-                output_type=pytesseract.Output.DICT,
-                timeout=20,
-            )
-            tb_grouped: dict[Tuple[int, int, int], list] = {}
-            for i, raw in enumerate(tb_data.get("text", [])):
-                txt = (raw or "").strip()
-                if not txt:
-                    continue
-                left, top, w, h = tb_data["left"][i], tb_data["top"][i], tb_data["width"][i], tb_data["height"][i]
-                key = (tb_data["block_num"][i], tb_data["par_num"][i], tb_data["line_num"][i])
-                tb_grouped.setdefault(key, []).append(txt)
-                orig_x = crop_x + top + h
-                orig_y_bottom = img_h - left
-                overlay_words.append({
-                    "text": txt,
-                    "x_pt": orig_x * sx,
-                    "y_pt": height_pt - orig_y_bottom * sy,
-                    "w_pt": w * sy,
-                    "h_pt": h * sx,
-                    "rot": 90,
-                })
-
-            rot_lines = [
-                " ".join(ws)
-                for ws in tb_grouped.values()
-                if len(re.sub(r"[^A-Za-z0-9]", "", " ".join(ws))) >= 3
-            ]
-            if rot_lines:
-                tb_lines = list(dict.fromkeys(rot_lines + tb_lines))
-                full_text = (full_text + "\n\n[TITLE BLOCK]\n" + "\n".join(rot_lines)).strip()
+            rotated = (gray if search_interior else perimeter).transpose(transform)
+            for line in read_ocr_lines(rotated, turn, img_w, img_h, 11):
+                if line.edge or (search_interior and sheet_candidate(line.text, {})[1] == 3):
+                    line.edge = True
+                    lines.append(line)
         except RuntimeError as exc:
             if str(exc) != "Tesseract process timeout":
                 raise
-            warning = "Title block OCR timed out on this page."
+            warning = warning or "Some title-block OCR passes timed out."
+
+    edges = []
+    for line in sorted((line for line in lines if line.edge), key=lambda line: -line.score):
+        if not any(overlaps_ocr_line(line.bbox, other.bbox) for other in edges):
+            edges.append(line)
+
+    native_lines = {" ".join(line.upper().split()) for line in native_title_lines}
+    if title_block_only:
+        edges = [line for line in edges if " ".join(line.text.upper().split()) not in native_lines]
+    selected_edges = {id(line) for line in edges}
+    selected = [
+        line for line in lines
+        if id(line) in selected_edges or (not title_block_only and not line.edge
+                                         and not any(other.turn and overlaps_ocr_line(line.bbox, other.bbox) for other in edges))
+    ]
+    overlay_words = []
+    for line in selected:
+        for text, x, y, width, height, _confidence in line.words:
+            left, bottom = unrotate_point(x, y + height, img_w, img_h, line.turn)
+            advance, side = unrotate_point(x + width, y + height, img_w, img_h, line.turn)
+            top_x, top_y = unrotate_point(x, y, img_w, img_h, line.turn)
+            overlay_words.append({
+                "text": text,
+                "x_pt": left * sx,
+                "y_pt": height_pt - bottom * sy,
+                "w_pt": ((advance - left) ** 2 * sx ** 2 + (side - bottom) ** 2 * sy ** 2) ** 0.5,
+                "h_pt": ((top_x - left) ** 2 * sx ** 2 + (top_y - bottom) ** 2 * sy ** 2) ** 0.5,
+                "rot": line.turn,
+            })
 
     overlay_pdf = build_invisible_text_overlay(width_pt, height_pt, overlay_words) if overlay_words else None
-    return overlay_pdf, ctm, full_text, tb_lines, warning
+    return overlay_pdf, ctm, "\n".join(line.text for line in selected), [line.text for line in edges], warning
 
 
 def add_engineering_bookmarks(writer: pypdf.PdfWriter, results: List[PageResult]) -> None:
@@ -493,7 +559,7 @@ def process_pdf_lossless(
     existing_texts: List[str] = []
     page_labels = reader.page_labels
     native_title_blocks: List[List[str]] = []
-    ocr_indices: List[int] = []
+    ocr_indices: dict[int, bool] = {}
 
     for idx, page in enumerate(reader.pages):
         if cancel_event and cancel_event.is_set():
@@ -507,16 +573,20 @@ def process_pdf_lossless(
         def capture_title_block(text, cm, tm, _font, _size):
             x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
             y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
-            visual_x = (x - float(box.left), y - float(box.bottom),
-                        float(box.right) - x, float(box.top) - y)[rotation // 90]
-            if visual_width > visual_height and visual_x >= 0.78 * visual_width:
-                title_block.extend(text_lines(text))
+            local_x, local_y = x - float(box.left), y - float(box.bottom)
+            visual_x, visual_y = ((local_x, h - local_y), (local_y, local_x),
+                                  (w - local_x, local_y), (h - local_y, w - local_x))[rotation // 90]
+            at_edge = is_title_block_point(visual_x, visual_y, visual_width, visual_height)
+            title_block.extend(line for line in text_lines(text) if at_edge or sheet_candidate(line, {})[1] == 3)
 
         txt = (page.extract_text(visitor_text=capture_title_block) or "").strip()
         existing_texts.append(txt)
         native_title_blocks.append(title_block)
-        if not existing_text_only and len(txt) < 80:
-            ocr_indices.append(idx)
+        if not existing_text_only:
+            if len(txt) < 80:
+                ocr_indices[idx] = False
+            elif not identify_sheet([], title_block, page_labels[idx], {}) and not read_sheet_index(txt) and len(page.images):
+                ocr_indices[idx] = True
 
     ocr_map: dict[int, Tuple[Optional[bytes], tuple, str, List[str], str]] = {}
 
@@ -528,7 +598,7 @@ def process_pdf_lossless(
         if progress_cb:
             progress_cb(
                 10,
-                f"Running parallel OCR on {len(ocr_indices)}/{total} scanned page(s) ({actual_w} threads)...",
+                f"Running parallel OCR on {len(ocr_indices)}/{total} page(s) ({actual_w} threads)...",
             )
 
         done = 0
@@ -539,6 +609,8 @@ def process_pdf_lossless(
                     str(input_pdf),
                     idx,
                     cancel_event,
+                    ocr_indices[idx],
+                    tuple(native_title_blocks[idx]),
                 ): idx
                 for idx in ocr_indices
             }
@@ -550,7 +622,7 @@ def process_pdf_lossless(
                 done += 1
                 if progress_cb:
                     pct = 10 + int((done / len(ocr_indices)) * 78)
-                    progress_cb(pct, f"OCR completed {done} of {len(ocr_indices)} scanned page(s)...")
+                    progress_cb(pct, f"OCR completed {done} of {len(ocr_indices)} page(s)...")
 
     if cancel_event and cancel_event.is_set():
         raise RuntimeError("Cancelled by user.")
@@ -570,6 +642,7 @@ def process_pdf_lossless(
             if ov_bytes:
                 ov_page = pypdf.PdfReader(io.BytesIO(ov_bytes)).pages[0]
                 writer.pages[idx].merge_transformed_page(ov_page, ctm)
+            tb_lines = list(dict.fromkeys(tb_lines + native_title_blocks[idx]))
             native = existing_texts[idx]
             if native and not all(line in txt for line in native.splitlines()):
                 txt = "\n".join(filter(None, (native, txt)))
