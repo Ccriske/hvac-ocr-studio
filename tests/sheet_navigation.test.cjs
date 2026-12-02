@@ -45,3 +45,12 @@ test('requires schedule corroboration for an isolated OCR lookalike', () => {
   ], [[], [], ['AHU-O1', 'RTU-O1']]);
   assert.deepEqual([...aliases], [['AHU-0T', 'AHU-01'], ['AHU-O1', 'AHU-01']]);
 });
+
+test('accepts wide title cells under a short left-aligned column header', () => {
+  const rows = readTable([
+    word('DRAWING INDEX', 45, 34), word('SHEET NO.', 45, 65), word('SHEET TITLE', 170, 65),
+    word('M-101', 45, 98), word('MECHANICAL FLOOR PLAN - LEVEL 1', 170, 98, 240),
+    word('M-601', 45, 130), word('MECHANICAL EQUIPMENT SCHEDULE', 170, 130, 250)
+  ], 792, 528);
+  assert.equal(rows.get('M601').title, 'MECHANICAL EQUIPMENT SCHEDULE');
+});
