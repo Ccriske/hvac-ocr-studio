@@ -48,7 +48,7 @@ button:disabled { opacity: .6; cursor: default; }
 .progress-meta { display: flex; justify-content: space-between; gap: .75rem; margin-top: 1.3rem; }
 #progressMeta { flex: none; font-variant-numeric: tabular-nums; }
 progress { display: block; inline-size: 100%; block-size: .75rem; accent-color: var(--blue); margin: .4rem 0 1.2rem; }
-.actions, .report-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.15rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.15rem; }
 .metrics { font-weight: 600; margin-top: 1.2rem; }
 .handoff, .warning, .error, .notice { margin-top: .7rem; }
 .warning, .error, .notice:not(:empty) { padding: .65rem .8rem; border-radius: .4rem; }
@@ -58,7 +58,6 @@ progress { display: block; inline-size: 100%; block-size: .75rem; accent-color: 
 .notice:empty { margin: 0; }
 kbd { font: 600 .88em system-ui, sans-serif; padding: .1em .3em; background: #f0f3f8; border-radius: .2em; }
 details summary { cursor: pointer; font-weight: 620; }
-.reports { border-top: 1px solid var(--line); padding-top: .85rem; margin-top: 1rem; }
 .auxiliary { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: .65rem 1.5rem; margin-top: .85rem; }
 .auxiliary summary, .text-button { min-height: 44px; padding: .55rem .2rem; }
 .text-button { color: var(--blue-dark); background: none; border: 0; text-decoration: underline; text-underline-offset: .17em; }

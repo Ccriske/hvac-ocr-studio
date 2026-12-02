@@ -20,22 +20,22 @@ test('recognizes multiple explicit controls headings on a sheet and ignores pros
   assert.deepEqual(pageEvidence(drawing(7, 'M-702', 'CONTROLS', 'POINTS SCHEDULE INSTRUCTIONS:')).map((entry) => entry.kind), ['notes']);
 });
 
-test('keeps exact tags separate and gives the estimator evidence and blank review fields', () => {
+test('keeps supported tags and their estimating evidence, while flags may cite other pages', () => {
   const report = buildTakeoff([
     drawing(4, 'M-001', 'DRAWING INDEX', '', ['AHU-01'], ['sheet_index']),
     drawing(7, 'M-601', 'MECHANICAL SCHEDULES', '', ['AHU-01', 'FPVAV-02'], ['schedule']),
-    drawing(9, 'MD101', 'MECHANICAL DEMOLITION PLAN', '(E) AHU-1', ['AHU-1']),
-    drawing(10, 'M-701', 'MECHANICAL CONTROLS - VAV POINTS LIST', 'POINTS LIST', ['AHU-01','AHU-01'])
+    drawing(9, 'MD101', 'MECHANICAL DEMOLITION PLAN', '(E) AHU-01', ['AHU-01','AHU-1']),
+    drawing(10, 'M-701', 'MECHANICAL CONTROLS - VAV POINTS LIST', 'POINTS LIST', ['AHU-01','AHU-01','B-60']),
+    drawing(11, 'M-702', 'CONTROLS SEQUENCE', 'SEQUENCE OF OPERATION', ['DOAS-01'])
   ]);
-  const tags = report.rows.filter((row) => row[0] === 'Equipment tag');
-  assert.equal(tags.length, 3);
-  const ahu = tags.find((row) => row[1] === 'AHU-01');
-  const existing = tags.find((row) => row[1] === 'AHU-1');
-  assert.equal(ahu[2], 'M-601 (PDF p. 7)');
-  assert.equal(ahu[5], 'M-701 (PDF p. 10)');
-  assert.match(ahu[9], /AHU-1/);
-  assert.match(existing[9], /Existing notation.*demolition sheet/);
-  assert.deepEqual(ahu.slice(10), ['', '', '']);
+  assert.deepEqual(report.rows.map((row) => row[0]).sort(), ['AHU-01', 'DOAS-01', 'FPVAV-02']);
+  const ahu = report.rows.find((row) => row[0] === 'AHU-01');
+  assert.equal(ahu[1], 'M-601 (PDF p. 7)');
+  assert.equal(ahu[4], 'M-701 (PDF p. 10)');
+  assert.match(ahu[5], /AHU-1.*MD101/);
+  assert.deepEqual(ahu.slice(6), ['', '']);
+  assert.deepEqual([...report.highlightTags.get(7)], ['AHU-01', 'FPVAV-02']);
+  assert.deepEqual([...report.highlightTags.keys()], [7, 10]);
   assert.ok(report.rows.every((row) => row.length === report.headers.length));
 });
 
