@@ -58,7 +58,7 @@
         part.x0 >= left && part.x0 <= number.x1 && part.x1 < title.x1);
       const tableRows = [];
       for (const id of ids) {
-        const parts = text.filter((part) => part.x0 >= id.x1 - 1 && part.x1 <= right && part !== id &&
+        const parts = text.filter((part) => part.x0 >= id.x1 - 1 && part.x0 <= right && part !== id &&
           Math.abs(part.baseline - id.baseline) <= Math.max(3, height(id) * 0.34))
           .sort((a, b) => a.x0 - b.x0);
         const description = clean(parts.map((part) => cellText(part.text)).join(' '));

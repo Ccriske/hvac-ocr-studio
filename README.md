@@ -1,21 +1,29 @@
 # HVAC OCR Studio
 
-HVAC OCR Studio gives engineers a way to navigate mechanical drawings and Division 23 specifications. It reads the drawing index, organizes the sheets, and builds a bookmarked PDF for Bluebeam Revu. It uses existing PDF text where possible and runs local OCR where it needs to recover text.
+[Open HVAC OCR Studio](https://ccriske.github.io/hvac-ocr-studio/) to prepare mechanical drawings and Division 23 specifications for Bluebeam Revu. Studio adds sheet bookmarks, drawing index links, and editable highlights. It uses selectable PDF text where possible and runs OCR locally where needed.
 
 ## Process a plan set
 
-1. Open the [web app](https://ccriske.github.io/hvac-ocr-studio/) or download `HVAC_OCR_Studio_Windows.zip` from [GitHub Releases](https://github.com/Ccriske/hvac-ocr-studio/releases/latest). On Windows, extract the full folder and run `HVAC_OCR_Studio.exe`. The desktop app uses a local engine and opens its workspace in an Edge or Chrome app window.
-2. Open a mechanical plan or spec PDF. **Load sample HVAC package** opens a synthetic set with a drawing index, schedules, and rotated title blocks.
-3. Use **Drawing Index**, the sheet categories, and **Equipment Links** to find pages. Matched index rows jump to the drawing, and unresolved or duplicate matches are labeled. Search by sheet number, title, or extracted text. **Schedules** and **Title Blocks** show the relevant extracted lines. Review **Unclassified** for sheets the app could not identify with enough confidence.
-4. Select **Download PDF**. The export preserves the original page order, vector drawings, and existing bookmarks. The app adds sheet-number and HVAC bookmarks, links from matched sheet numbers in a detected index table, and editable highlight markups for the sheet number and one located occurrence of each equipment tag per page. CSV, JSON, and TXT are also available for review and downstream use.
+1. Select **Choose PDF** or drop a single plan PDF onto the page. Processing starts automatically. **Try the sample** runs a synthetic set with a drawing index, schedules, and rotated title blocks.
+2. The progress display shows the current step and gives you a **Cancel** button.
+3. Select **Download PDF** once the file is ready. Open it in Bluebeam Revu to view the sheets, use the bookmarks, and review the markups. The export preserves page order, vector drawings, and existing bookmarks. The result summary reports how many sheets were identified and how many drawing index links are available.
+4. Expand **Download reports** for the controls takeoff CSV, extracted pages CSV, JSON, or TXT. The JSON includes the parsed drawing index and flags detected rows with unresolved or duplicate sheet matches.
 
 ## Open the export in Bluebeam Revu
 
 - Press **Alt+B** to open the Bookmarks panel. The export groups drawings by type and includes an **Equipment Cross-Reference**. Expand an equipment tag such as `AHU-1` to jump to pages that mention it.
 - In the Markups List, look for the author **HVAC OCR Studio** to review, hide, or remove generated highlights. Highlights appear only where the app can locate the text on the PDF page.
-- If the team runs OCR in Revu, save the PDF from Revu, then select **Use existing PDF text only** in Studio before opening it. Studio builds the same bookmarks and highlights from the saved text. Pages without selectable text are identified in the workspace.
+- If the team runs OCR in Revu, save the PDF from Revu, then open **Processing options** and select **Use existing PDF text only** before choosing it. Studio builds the same bookmarks and highlights from the saved text. Pages without selectable text are identified in the workspace.
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
+
+## Prepare a controls estimate
+
+In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
+
+Download **Controls takeoff CSV** for an estimator worksheet. It lists scope reference rows and one row per exact equipment tag, with sheet IDs and PDF page numbers grouped by source type. It flags spelling variants, existing-equipment notation, demolition-sheet mentions, and missing schedule evidence where detected. Equipment references can include interlocks and common details on the same page. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity**, **BidTracer system or assembly**, and **Estimator notes** columns start blank.
+
+The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
 
 ## How sheet identification works
 
@@ -25,17 +33,21 @@ Title-block OCR checks all four page edges on portrait and landscape sheets at 0
 
 ## Data handling
 
-The browser processes PDFs in memory. The desktop app uses a local server and temporary files on the same machine. It recompresses page content after adding the searchable layer. Both interfaces load browser libraries from public CDNs. Project PDFs stay on the user's machine.
+Studio processes PDFs in your browser. The app loads its PDF and OCR libraries from public CDNs. Project PDFs stay on your device.
 
 ## Build and verify
 
-- `site/index.html` is the shared interface. It runs browser OCR and renders the desktop workflow and PDF highlights.
-- `hvac_pdf_ocr.py` is the native OCR, drawing classification, and PDF bookmark engine. `hvac_ocr_desktop.py` serves the interface and launches the desktop app window.
-- For a local Windows build, install Python 3.11 or later and Tesseract OCR, then run `build_exe.bat`. The portable build is under `dist\HVAC_OCR_Studio`.
-- Run `python -m unittest discover -s tests` with the native engine’s Python dependencies installed and `node --test tests/sheet_navigation.test.cjs` for the shared export layout logic.
-- The GitHub Actions workflows deploy `site/` to GitHub Pages and build and publish the portable Windows ZIP from `main` when the relevant files change.
+- GitHub Pages deploys the static files in `site/` from `main`. There is no build step.
+- For local development, run `python -m http.server 8000 --directory site` and open `http://localhost:8000`.
+- Run `node --test tests/*.test.cjs` for the export layout and controls takeoff tests.
+
+The Windows desktop app is [archived](archive/desktop/README.md).
 
 ## Changes
+
+- **Controls estimating handoff** groups scope references in the PDF and adds a takeoff worksheet with equipment, evidence, and review fields.
+
+- **Web workflow** focuses on choosing a PDF, following progress, and downloading the result for Bluebeam. The desktop build is archived.
 
 - **Linked drawing index and positioned sheet IDs** match printed rows and title-block fields, link confident matches, and flag ambiguous rows.
 
