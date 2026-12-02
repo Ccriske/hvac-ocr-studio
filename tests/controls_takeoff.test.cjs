@@ -37,6 +37,48 @@ test('keeps supported tags and their estimating evidence, while flags may cite o
   assert.deepEqual([...report.highlightTags.get(7)], ['AHU-01', 'FPVAV-02']);
   assert.deepEqual([...report.highlightTags.keys()], [7, 10]);
   assert.ok(report.rows.every((row) => row.length === report.headers.length));
+  assert.deepEqual(report.reviewGroups, [
+    { title: 'Check tag variants', items: [
+      { page: 'M-601 (PDF p. 7)', pageNumber: 7, tags: ['AHU-01'] },
+      { page: 'MD101 (PDF p. 9)', pageNumber: 9, tags: ['AHU-1'] }
+    ] },
+    { title: 'Confirm existing and demolition scope', items: [
+      { page: 'MD101 (PDF p. 9)', pageNumber: 9, tags: ['AHU-01'] }
+    ] },
+    { title: 'Check missing schedule evidence', items: [
+      { page: 'M-702 (PDF p. 11)', pageNumber: 11, tags: ['DOAS-01'] }
+    ] }
+  ]);
+});
+
+test('labels possible typical and OCR matches, with no new rows or highlights for implied tags', () => {
+  const report = buildTakeoff([
+    drawing(1, 'M-601', 'MECHANICAL EQUIPMENT SCHEDULE', '', ['VAV-01', 'AHU-01'], ['schedule']),
+    drawing(2, 'M-701', 'CONTROLS DETAILS', 'TYPICAL VAV CONTROL DIAGRAM', []),
+    drawing(3, 'M-702', 'CONTROLS DETAILS', 'VAV POINTS LIST (TYPICAL)', ['VAV-01']),
+    drawing(4, 'M-703', 'CONTROLS DETAILS', 'TYPICAL VAV-99 CONTROL DIAGRAM', []),
+    drawing(5, 'M-704', 'CONTROLS DETAILS', 'TYPICAL RTU SEQUENCE OF OPERATION', []),
+    drawing(6, 'M-705', 'CONTROLS DETAILS', 'TYPICAL VAV POINTS LIST REFER TO OTHER SHEETS', []),
+    { ...drawing(7, 'M-706', 'CONTROL DIAGRAMS', '', ['VAV-01']), inferredTags: ['VAV-01'] }
+  ]);
+  assert.deepEqual(report.rows.map((row) => row[0]), ['AHU-01', 'VAV-01']);
+  assert.equal(report.rows[0][2], '');
+  assert.equal(report.rows[1][2], 'OCR match, verify: M-706 (PDF p. 7); Typical, verify: M-701 (PDF p. 2)');
+  assert.equal(report.rows[1][4], 'M-702 (PDF p. 3)');
+  assert.equal(report.highlightTags.has(2), false);
+  assert.equal(report.reviewGroups.length, 0);
+});
+
+test('merges the same review issue by sheet and skips schedule checks for controls accessories', () => {
+  const report = buildTakeoff([
+    drawing(1, 'M-701', 'CONTROL DIAGRAM', '', ['AHU-01', 'VAV-01', 'VFD-01']),
+    { ...drawing(2, 'M-601', 'EQUIPMENT SCHEDULE', '', ['AHU-01'], ['schedule']), inferredTags: ['AHU-01'] }
+  ]);
+  assert.match(report.rows[0][5], /No exact schedule match.*M-701/);
+  assert.equal(report.rows.find((row) => row[0] === 'VFD-01')[5], '');
+  assert.deepEqual(report.reviewGroups[0].items, [
+    { page: 'M-701 (PDF p. 1)', pageNumber: 1, tags: ['AHU-01', 'VAV-01'] }
+  ]);
 });
 
 test('extracts controls families and escapes spreadsheet formulas', () => {

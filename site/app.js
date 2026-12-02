@@ -29,10 +29,11 @@
   };
 
   const el = Object.fromEntries([
-    'choosePane', 'auxiliary', 'dropZone', 'pdfInput', 'btnChoose', 'existingTextOnly',
+    'choosePane', 'auxiliary', 'dropZone', 'pdfInput', 'btnChoose',
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
-    'exportGroup', 'outputName', 'resultSummary', 'resultWarning',
+    'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
+    'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
     'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -399,7 +400,7 @@
           ]);
           const { width, height } = canvas;
           const frame = makePerimeter(canvas);
-          const { data: main } = await recognize(info.titleBlockOnly ? frame : canvas, landscape || info.titleBlockOnly ? '11' : '3');
+          const { data: main } = await recognize(canvas, landscape ? '11' : '3');
           const lines = collectOcrLines(main, width, height, 0);
           const primaryTitle = identifySheet([], lines.filter((line) => line.edge).map((line) => line.text), '');
           const searchInterior = !primaryTitle && !readSheetIndex(main.text).size
@@ -417,14 +418,12 @@
             }
           }
           const edges = [];
-          const native = new Set(info.nativeEdges.map((line) => line.text.trim().toUpperCase().replace(/\s+/g, ' ')));
           for (const line of lines.filter((line) => line.edge).sort((a,b) => b.score - a.score)) {
-            if (info.titleBlockOnly && native.has(line.text.toUpperCase().replace(/\s+/g, ' '))) continue;
             if (!edges.some((other) => overlapsOcrLine(line.bbox, other.bbox))) edges.push(line);
           }
           const selectedEdges = new Set(edges);
           const selected = lines.filter((line) => selectedEdges.has(line) || (
-            !info.titleBlockOnly && !line.edge && !edges.some((other) => other.turn && overlapsOcrLine(line.bbox, other.bbox))
+            !line.edge && !edges.some((other) => other.turn && overlapsOcrLine(line.bbox, other.bbox))
           ));
           info.ocr = { selected, edges, viewport, width, height };
           completed += 1;
@@ -543,8 +542,10 @@
       const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
       for (let i = 0; i < results.length; i++) {
         const result = results[i];
+        const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
+        result.inferredTags = result.tags.filter((tag) => !exact.has(tag));
       }
       const takeoff = buildTakeoff(results);
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
@@ -649,6 +650,19 @@
     const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
     const ctx = pdf.context;
     const sections = [];
+    const bidReviewMarker = PDFName.of('HVACOCRStudioBidReview');
+    if (takeoff.reviewGroups.length) {
+      sections.push({
+        title: 'Bid Review', collapsed: true, marker: bidReviewMarker,
+        children: takeoff.reviewGroups.map(({ title, items }) => ({
+          title,
+          children: items.map(({ page, pageNumber, tags }) => {
+            const more = tags.length > 3 ? ` +${tags.length - 3} more` : '';
+            return { title: `${page} · ${tags.slice(0, 3).join(', ')}${more}`, page: pageNumber };
+          })
+        }))
+      });
+    }
     const scope = Object.entries(HvacControlsTakeoff.kinds).map(([kind, title]) => ({
       title,
       children: takeoff.references.filter((ref) => ref.kind === kind).map((ref) => ({
@@ -671,11 +685,35 @@
         title: `${result.sheets[0]} · ${result.inferredTitle}`, page: result.pageNumber
       })) });
     }
-    if (!sections.length) return;
-
     const outlines = PDFName.of('Outlines');
+    const first = PDFName.of('First');
+    const last = PDFName.of('Last');
+    const next = PDFName.of('Next');
+    const prev = PDFName.of('Prev');
+    const count = PDFName.of('Count');
     let rootRef = pdf.catalog.get(outlines);
     let root = pdf.catalog.lookupMaybe(outlines, PDFDict);
+    if (root) {
+      // Replace our previous review when a prepared PDF is run through Studio again.
+      for (let ref = root.get(first); ref instanceof PDFRef;) {
+        const item = ctx.lookupMaybe(ref, PDFDict);
+        if (!item) break;
+        const following = item.get(next);
+        if (item.has(bidReviewMarker)) {
+          const previous = item.get(prev);
+          const link = (dict, key, value) => value ? dict.set(key, value) : dict.delete(key);
+          if (previous) link(ctx.lookup(previous, PDFDict), next, following);
+          else link(root, first, following);
+          if (following) link(ctx.lookup(following, PDFDict), prev, previous);
+          else link(root, last, previous);
+          const visible = 1 + Math.max(0, item.lookupMaybe(count, PDFNumber)?.asNumber() ?? 0);
+          root.set(count, PDFNumber.of(Math.max(0, (root.lookupMaybe(count, PDFNumber)?.asNumber() ?? 0) - visible)));
+          break;
+        }
+        ref = following;
+      }
+    }
+    if (!sections.length) return;
     if (!(rootRef instanceof PDFRef)) {
       root ??= ctx.obj({ Type: outlines });
       rootRef = ctx.register(root);
@@ -683,9 +721,6 @@
     }
 
     function appendItems(parent, parentRef, items) {
-      const first = PDFName.of('First');
-      const last = PDFName.of('Last');
-      const count = PDFName.of('Count');
       let previous = parent.get(last);
       let visible = 0;
       for (const item of items) {
@@ -694,11 +729,16 @@
         let target = item;
         while (target.children) target = target.children[0];
         dict.set(PDFName.of('Dest'), ctx.obj([pages[target.page - 1].ref, PDFName.of('Fit')]));
-        if (item.children) visible += appendItems(dict, ref, item.children);
+        if (item.marker) dict.set(item.marker, item.marker);
+        if (item.children) {
+          const children = appendItems(dict, ref, item.children);
+          if (item.collapsed) dict.set(count, PDFNumber.of(-children));
+          else visible += children;
+        }
         ctx.assign(ref, dict);
         if (previous) {
-          dict.set(PDFName.of('Prev'), previous);
-          ctx.lookup(previous, PDFDict).set(PDFName.of('Next'), ref);
+          dict.set(prev, previous);
+          ctx.lookup(previous, PDFDict).set(next, ref);
         } else {
           parent.set(first, ref);
         }
@@ -714,7 +754,32 @@
     pdf.catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'));
   }
 
-  async function processPdfBuffer(arrayBuffer, signal, existingTextOnly) {
+  async function confirmBrowserOcr(pageCount, signal) {
+    signal.throwIfAborted();
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const goBack = () => resolve(false);
+    const runOcr = () => resolve(true);
+    const abort = () => reject(signal.reason);
+    el.ocrPromptSummary.textContent = pageCount === 1
+      ? 'One page has little or no selectable text.'
+      : `${pageCount} pages have little or no selectable text.`;
+    el.btnBackToChooser.addEventListener('click', goBack);
+    el.btnRunOcr.addEventListener('click', runOcr);
+    signal.addEventListener('abort', abort, { once: true });
+    el.progressStrip.hidden = true;
+    el.ocrPrompt.hidden = false;
+    el.ocrPromptHeading.focus();
+    try {
+      return await promise;
+    } finally {
+      el.btnBackToChooser.removeEventListener('click', goBack);
+      el.btnRunOcr.removeEventListener('click', runOcr);
+      signal.removeEventListener('abort', abort);
+      el.ocrPrompt.hidden = true;
+    }
+  }
+
+  async function processPdfBuffer(arrayBuffer, signal, isSample) {
     const pdfBytes = new Uint8Array(arrayBuffer);
     const previewTask = openPreview(pdfBytes);
     const cancelPreview = () => void previewTask.destroy().catch(() => {});
@@ -740,18 +805,11 @@
         const nativeEdges = nativeLines.filter(({ bbox, text }) =>
           isTitleBlockPoint(bbox.x0, bbox.y1, viewport.width, viewport.height) || sheetCandidate(text.trim())?.rank === 3
         );
-        const info = { pageNum, pageW: viewport.width, pageH: viewport.height, nativeText, nativeLines, nativeEdges, titleBlockOnly: false };
-        if (!existingTextOnly) {
-          if (nativeText.length < 80) {
+        const info = { pageNum, pageW: viewport.width, pageH: viewport.height, nativeText, nativeLines, nativeEdges };
+        if (!HvacOcrPreflight.hasUsableText(nativeText)) {
+          const operators = await page.getOperatorList();
+          if (HvacOcrPreflight.hasDrawingContent(operators, pdfjsLib.OPS, viewport.width * viewport.height)) {
             ocrPages.push(info);
-          } else if (!identifySheet([], nativeEdges.map((line) => line.text), pageLabels?.[pageNum - 1] || '')
-              && !readSheetIndex(nativeText).size) {
-            const operators = await page.getOperatorList();
-            const { paintImageXObject, paintInlineImageXObject, paintInlineImageXObjectGroup, paintImageXObjectRepeat } = pdfjsLib.OPS;
-            if (operators.fnArray.some((op) => [paintImageXObject, paintInlineImageXObject, paintInlineImageXObjectGroup, paintImageXObjectRepeat].includes(op))) {
-              info.titleBlockOnly = true;
-              ocrPages.push(info);
-            }
           }
         }
         page.cleanup();
@@ -759,6 +817,15 @@
         updateProgress(5 + Math.round(pageNum / total * 18), `Inspected page ${pageNum} of ${total}...`);
       }
 
+      if (ocrPages.length && !isSample) {
+        if (!await confirmBrowserOcr(ocrPages.length, signal)) return null;
+        el.progressStrip.hidden = false;
+        el.progressHeading.focus();
+      }
+      if (ocrPages.length && !window.Tesseract) {
+        showError('Browser OCR did not load. Reload this page to retry, or run OCR in Bluebeam Revu.');
+        return null;
+      }
       await recognizePages(pdfDoc, ocrPages, signal);
       signal.throwIfAborted();
 
@@ -798,7 +865,7 @@
         results.push({
           pageNumber: info.pageNum,
           pageLabel: pageLabels?.[info.pageNum - 1] || '',
-          ocrWarning: existingTextOnly && !finalText ? 'No existing text. Run OCR in Revu or HVAC OCR Studio.' : '',
+          ocrWarning: ocr && !ocr.selected.length ? 'Browser OCR did not recognize text on this page.' : '',
           ocrApplied: Boolean(ocr?.selected.length),
           text: finalText,
           ...entities,
@@ -821,6 +888,7 @@
     state.results = output.results;
     state.takeoff = output.takeoff;
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
+    el.bidReviewHint.hidden = !output.takeoff.reviewGroups.length;
     el.outputName.textContent = `${baseStem()}_searchable.pdf`;
     el.resultSummary.textContent = [
       formatCount(output.results.length, 'page processed', 'pages processed'),
@@ -867,9 +935,9 @@
     return 'The PDF could not be processed. Try it again, or save a new copy from your PDF viewer and retry.';
   }
 
-  async function runJob(fileName, readBuffer, existingTextOnly = el.existingTextOnly.checked) {
+  async function runJob(fileName, readBuffer, isSample = false) {
     if (state.controller) return;
-    if (!window.pdfjsLib || !window.PDFLib || !window.HvacSheetNavigation || (!existingTextOnly && !window.Tesseract)) {
+    if (!window.pdfjsLib || !window.PDFLib || !window.HvacSheetNavigation || !window.HvacOcrPreflight) {
       showError('The PDF tools did not load. Check your connection, then reload this page.');
       return;
     }
@@ -892,9 +960,10 @@
     try {
       const buffer = await readBuffer();
       signal.throwIfAborted();
-      const output = await processPdfBuffer(buffer, signal, existingTextOnly);
+      const output = await processPdfBuffer(buffer, signal, isSample);
       signal.throwIfAborted();
-      showResult(output);
+      if (output) showResult(output);
+      else showChooser();
     } catch (error) {
       showChooser();
       if (signal.aborted) {
@@ -1062,7 +1131,7 @@
     el.pdfInput.value = '';
   });
   el.btnNewFile.addEventListener('click', () => el.pdfInput.click());
-  el.btnLoadSample.addEventListener('click', () => void runJob('sample_hvac_package.pdf', createSamplePdf, false));
+  el.btnLoadSample.addEventListener('click', () => void runJob('sample_hvac_package.pdf', createSamplePdf, true));
   el.btnCancel.addEventListener('click', () => {
     el.btnCancel.disabled = true;
     state.controller?.abort(new Error('Processing canceled.'));

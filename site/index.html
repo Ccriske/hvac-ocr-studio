@@ -11,6 +11,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script defer src="./sheet-navigation.js"></script>
   <script defer src="./controls-takeoff.js"></script>
+  <script defer src="./ocr-preflight.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -42,6 +43,16 @@
         <button id="btnCancel" class="secondary" type="button">Cancel</button>
       </section>
 
+      <section id="ocrPrompt" aria-labelledby="ocrPromptHeading" hidden>
+        <h2 id="ocrPromptHeading" tabindex="-1">OCR recommended</h2>
+        <p id="ocrPromptSummary" class="filename"></p>
+        <p class="handoff">In Bluebeam Revu, go to <strong>Document → OCR</strong>. Save the PDF, then choose the saved copy here.</p>
+        <div class="actions">
+          <button id="btnBackToChooser" class="primary" type="button">Back to file selection</button>
+          <button id="btnRunOcr" class="secondary" type="button">Run OCR here</button>
+        </div>
+      </section>
+
       <section id="exportGroup" aria-labelledby="resultHeading" hidden>
         <h2 id="resultHeading">Ready for Bluebeam</h2>
         <p id="outputName" class="filename"></p>
@@ -51,7 +62,7 @@
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
-        <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.</p>
+        <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Choose another PDF</button>
           <details class="reports">
@@ -66,13 +77,6 @@
 
     <div id="auxiliary" class="auxiliary">
       <button id="btnLoadSample" class="text-button" type="button">Try the sample</button>
-      <details id="processingOptions">
-        <summary>Processing options</summary>
-        <div class="options">
-          <label><input id="existingTextOnly" type="checkbox" aria-describedby="existingTextHelp"> Use existing PDF text only</label>
-          <p id="existingTextHelp">Use this for PDFs already processed with Bluebeam OCR.</p>
-        </div>
-      </details>
     </div>
     <noscript><p class="error">Enable JavaScript to process PDFs in your browser.</p></noscript>
   </main>
