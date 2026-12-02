@@ -16,13 +16,13 @@ A zero-clutter, lossless OCR and PDF bookmarking tool built specifically for HVA
   * **All Diagrams & Schematics**
   * **Specifications (Div 23)**
   * **Equipment Cross-Reference** (`AHU-*`, `RTU-*`, `VAV-*`, `EF-*`, etc. linked directly to each sheet where they appear)
-* **Unified Web & Desktop Interface:** Both the browser app (GitHub Pages) and the Windows desktop app (`HVAC_OCR_Studio.exe` via `pywebview`) share the exact same clean two-pane UI with zero settings clutter.
+* **Unified Web & Desktop Interface:** Both the browser app (GitHub Pages) and the Windows desktop app (`HVAC_OCR_Studio.exe` in an Edge or Chrome app window) share the same two-pane interface.
 
 ---
 
 ## Project Structure
 
-This Google Drive folder mirrors the GitHub repository 1-to-1 (superseded versions are moved to `_archive/`):
+The repository has a shared interface for the browser and Windows app:
 
 ```text
 HVAC OCR Studio/
@@ -33,10 +33,10 @@ HVAC OCR Studio/
 ├── site/
 │   └── index.html                  # Unified UI (runs in-browser via WebAssembly OR inside pywebview)
 ├── hvac_pdf_ocr.py                 # Native lossless OCR, rotated title block & PDF bookmark engine
-├── hvac_ocr_desktop.py             # Native Windows pywebview shell bridging index.html to Python
+├── hvac_ocr_desktop.py             # Local desktop server and Edge/Chrome launcher
 ├── build_exe.bat                   # Local Windows PyInstaller build script (--onedir)
-├── README.md                       # Project documentation & changelog
-└── _archive/                       # Superseded versions and historical zip packages
+├── index.html                      # Redirect for repository-root previews
+└── README.md                       # Project documentation & changelog
 ```
 
 ---
@@ -55,9 +55,19 @@ Best for large 50–200+ page mechanical drawing sets.
 
 ---
 
+### 3. Bluebeam Revu Workflow
+
+1. For Revu OCR, open the source PDF in Revu and run **Document > OCR** or **Batch > OCR**. For mechanical sheets, consider **CAD Drawing** and **Detect Vertical Text**. Save the PDF.
+2. In HVAC OCR Studio, select **Use existing PDF text only**, then open the Revu-saved PDF. Studio uses the saved text, preserves existing bookmarks, and adds HVAC bookmarks. Pages with no saved text are identified in the workspace.
+3. Download the bookmarked PDF, open it in Revu, and press **Alt+B** to view the native bookmarks. For automatic local OCR in Studio, leave **Use existing PDF text only** unchecked.
+
+[Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html)
+
+---
+
 ## IT & Data Privacy Notes
 
-* **100% Local Processing:** In both the browser app and the desktop app, all PDFs are processed strictly in local memory on the user's machine. No plans, specs, or client files are ever uploaded to GitHub or any external server.
+* **100% Local Processing:** The browser processes PDFs in memory. The desktop app uses local temporary files while processing PDFs. Both interfaces currently load browser libraries from public CDNs.
 * **Public Repo Safety:** The GitHub repository contains only the generic application code—never project drawings or company data.
 * **Packaging:** The Windows desktop release uses PyInstaller `--onedir` (portable folder) rather than `--onefile` to avoid `%TEMP%` self-extraction patterns that commonly trigger corporate EDR/antivirus false positives.
 
