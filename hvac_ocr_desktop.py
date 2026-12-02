@@ -13,7 +13,6 @@ import base64
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,7 @@ import threading
 import time
 import uuid
 import webbrowser
+from html import escape
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -58,12 +58,6 @@ def configure_tesseract() -> str | None:
     return None
 
 
-def find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
 def find_chromium_browser() -> str | None:
     candidates = [
         Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
@@ -86,7 +80,7 @@ class JobStore:
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {}
 
-    def start_job(self, filename: str, raw_pdf: bytes) -> str:
+    def start_job(self, filename: str, raw_pdf: bytes, *, existing_text_only: bool = False) -> str:
         job_id = uuid.uuid4().hex[:12]
         cancel_event = threading.Event()
         with self._lock:
@@ -94,7 +88,7 @@ class JobStore:
                 "status": "running",
                 "pct": 2,
                 "message": "Starting native OCR...",
-                "started_at": time.time(),
+                "started_at": time.monotonic(),
                 "error": None,
                 "result": None,
                 "cancel_event": cancel_event,
@@ -102,10 +96,10 @@ class JobStore:
 
         def _worker() -> None:
             try:
-                safe_name = Path(filename).name or "document.pdf"
+                safe_name = filename.replace("\\", "/").rsplit("/", 1)[-1] or "document.pdf"
                 with tempfile.TemporaryDirectory(prefix="hvac_ocr_") as td:
-                    in_path = Path(td) / safe_name
-                    out_path = Path(td) / f"{in_path.stem}_searchable.pdf"
+                    in_path = Path(td) / "input.pdf"
+                    out_path = Path(td) / "output.pdf"
                     in_path.write_bytes(raw_pdf)
 
                     def _on_prog(pct: int, msg: str) -> None:
@@ -119,24 +113,28 @@ class JobStore:
                         output_pdf=out_path,
                         progress_cb=_on_prog,
                         cancel_event=cancel_event,
+                        existing_text_only=existing_text_only,
                     )
+                    if cancel_event.is_set():
+                        return
                     report["file_name"] = safe_name
+                    del report["source_file"], report["output_pdf"]
                     report["pdf_base64"] = base64.b64encode(out_path.read_bytes()).decode("ascii")
 
                 with self._lock:
-                    self._jobs[job_id]["status"] = "done"
-                    self._jobs[job_id]["pct"] = 100
-                    self._jobs[job_id]["message"] = "Complete"
-                    self._jobs[job_id]["result"] = report
+                    job = self._jobs.get(job_id)
+                    if job is not None:
+                        job.update(status="done", pct=100, message="Complete", result=report)
             except Exception as exc:
                 with self._lock:
-                    self._jobs[job_id]["status"] = "error"
-                    self._jobs[job_id]["error"] = str(exc)
+                    job = self._jobs.get(job_id)
+                    if job is not None:
+                        job.update(status="error", error=str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
         return job_id
 
-    def get_status(self, job_id: str) -> Optional[dict]:
+    def get_status(self, job_id: str) -> dict | None:
         with self._lock:
             job = self._jobs.get(job_id)
             if not job:
@@ -145,20 +143,20 @@ class JobStore:
                 "status": job["status"],
                 "pct": job["pct"],
                 "message": job["message"],
-                "elapsed_sec": round(time.time() - job["started_at"], 1),
+                "elapsed_sec": round(time.monotonic() - job["started_at"], 1),
                 "error": job["error"],
             }
 
-    def pop_result(self, job_id: str) -> Optional[dict]:
+    def pop_result(self, job_id: str) -> dict | None:
         with self._lock:
-            job = self._jobs.pop(job_id, None)
-            if not job:
+            job = self._jobs.get(job_id)
+            if not job or job["status"] != "done":
                 return None
-            return job.get("result")
+            return self._jobs.pop(job_id)["result"]
 
     def cancel(self, job_id: str) -> bool:
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._jobs.pop(job_id, None)
             if not job:
                 return False
             job["cancel_event"].set()
@@ -166,6 +164,11 @@ class JobStore:
 
 
 def make_handler(html_path: Path, jobs: JobStore):
+    token = uuid.uuid4().hex
+    html = html_path.read_text(encoding="utf-8")
+    marker = f'<meta name="hvac-native" content="{escape(token)}">'
+    body_html = html.replace("</head>", f"{marker}\n</head>", 1).encode("utf-8")
+
     class HvacRequestHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:
             pass
@@ -179,15 +182,25 @@ def make_handler(html_path: Path, jobs: JobStore):
             self.end_headers()
             self.wfile.write(body)
 
+        def _authorize(self, require_token: bool = False) -> bool:
+            host = f"127.0.0.1:{self.server.server_port}"
+            if self.headers.get("Host") != host or (
+                require_token and self.headers.get("X-HVAC-Session") != token
+            ):
+                self._send_json({"error": "Local desktop session required."}, status=403)
+                return False
+            return True
+
         def do_GET(self) -> None:
+            if not self._authorize(require_token=self.path.startswith("/api/")):
+                return
             if self.path in ("/", "/index.html"):
-                body = html_path.read_bytes()
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Length", str(len(body_html)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                self.wfile.write(body)
+                self.wfile.write(body_html)
                 return
             if self.path == "/api/health":
                 self._send_json({"ok": True, "engine": "native"})
@@ -211,20 +224,32 @@ def make_handler(html_path: Path, jobs: JobStore):
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:
+            if not self._authorize(require_token=True):
+                return
             if self.path == "/api/start":
                 try:
                     length = int(self.headers.get("Content-Length", "0"))
-                    raw_pdf = self.rfile.read(length)
-                    raw_name = unquote(self.headers.get("X-Filename", "document.pdf"))
-                    job_id = jobs.start_job(raw_name, raw_pdf)
-                    self._send_json({"job_id": job_id}, status=202)
-                except Exception as exc:
-                    self._send_json({"error": str(exc)}, status=500)
+                except ValueError:
+                    length = 0
+                if length <= 0:
+                    self._send_json({"error": "Choose a nonempty PDF file."}, status=400)
+                    return
+                if self.headers.get_content_type() != "application/pdf":
+                    self._send_json({"error": "Choose a PDF file."}, status=415)
+                    return
+                raw_pdf = self.rfile.read(length)
+                if len(raw_pdf) != length or b"%PDF-" not in raw_pdf[:1024]:
+                    self._send_json({"error": "The file could not be read as a PDF."}, status=400)
+                    return
+                raw_name = unquote(self.headers.get("X-Filename", "document.pdf"))
+                existing_text_only = self.headers.get("X-Existing-Text-Only") == "1"
+                job_id = jobs.start_job(raw_name, raw_pdf, existing_text_only=existing_text_only)
+                self._send_json({"job_id": job_id}, status=202)
                 return
             if self.path.startswith("/api/cancel/"):
                 job_id = self.path.split("/api/cancel/", 1)[1]
-                jobs.cancel(job_id)
-                self._send_json({"cancelled": True})
+                cancelled = jobs.cancel(job_id)
+                self._send_json({"cancelled": cancelled}, status=200 if cancelled else 404)
                 return
             self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -235,13 +260,10 @@ def main() -> None:
     configure_tesseract()
     base = get_bundle_dir()
     html_file = base / "site" / "index.html"
-    if not html_file.exists():
-        html_file = base / "index.html"
 
     jobs = JobStore()
-    port = find_free_port()
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(html_file, jobs))
-    url = f"http://127.0.0.1:{port}/"
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(html_file, jobs))
+    url = f"http://127.0.0.1:{server.server_port}/"
 
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
@@ -261,6 +283,7 @@ def main() -> None:
             proc.wait()
         finally:
             server.shutdown()
+            server.server_close()
             shutil.rmtree(profile_dir, ignore_errors=True)
     else:
         webbrowser.open(url)
@@ -268,6 +291,8 @@ def main() -> None:
             server_thread.join()
         except KeyboardInterrupt:
             server.shutdown()
+        finally:
+            server.server_close()
 
 
 if __name__ == "__main__":

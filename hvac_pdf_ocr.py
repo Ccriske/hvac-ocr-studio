@@ -23,14 +23,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+from PIL import ImageEnhance, ImageFilter, ImageOps
 import pypdf
 import pypdfium2 as pdfium
 import pytesseract
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas as rl_canvas
-
-Image.MAX_IMAGE_PIXELS = None
 
 # Prevent OpenMP thread thrashing when running multiple tesseract.exe processes in parallel
 os.environ.setdefault("OMP_THREAD_LIMIT", "1")
@@ -49,15 +47,15 @@ EQUIPMENT_TAG_RE = re.compile(
     r"\b("
     r"AHU|RTU|VAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|"
     r"HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|FTR|CUH|B|P"
-    r")-\d{1,4}[A-Z]?\b"
+    r")-\d{1,4}[A-Z]?\b", re.IGNORECASE
 )
 AIRFLOW_CAPACITY_RE = re.compile(
-    r"\b\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*"
+    r"\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*"
     r"(?:CFM|GPM|MBH|BTUH|BTU/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b",
     re.IGNORECASE,
 )
 CSI_DIV23_RE = re.compile(r"\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b", re.IGNORECASE)
-SHEET_NUMBER_RE = re.compile(r"\b([MH]-?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b")
+SHEET_NUMBER_RE = re.compile(r"\b([MH]-?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b", re.IGNORECASE)
 
 # Serialize pypdfium2 renders safely (PDFium itself is not guaranteed thread-safe across threads)
 _PDFIUM_LOCK = threading.Lock()
@@ -77,6 +75,7 @@ class PageResult:
     title_block_lines: List[str] = field(default_factory=list)
     schedule_lines: List[str] = field(default_factory=list)
     text: str = ""
+    ocr_warning: str = ""
 
 
 def sanitize_ascii(text: str) -> str:
@@ -191,36 +190,41 @@ def build_invisible_text_overlay(
 def ocr_page_lossless(
     pdf_path: str,
     page_index: int,
-    width_pt: float,
-    height_pt: float,
     cancel_event: Optional[threading.Event] = None,
-) -> Tuple[int, Optional[bytes], str, List[str], List[str]]:
+) -> Tuple[Optional[bytes], tuple, str, List[str], List[str], str]:
     if cancel_event and cancel_event.is_set():
-        return page_index, None, "", [], []
-
-    is_landscape = width_pt > height_pt
-    longest_in = max(width_pt, height_pt) / 72.0
-    # Fast, crisp cap: 150-165 DPI capped at 3200px on long edge (2x faster on 30x42 sheets)
-    target_dpi = min(165.0, 3200.0 / max(longest_in, 1.0))
-    scale = target_dpi / 72.0
+        return None, (), "", [], [], ""
 
     with _PDFIUM_LOCK:
-        doc = pdfium.PdfDocument(pdf_path)
-        try:
+        with pdfium.PdfDocument(pdf_path) as doc:
             page = doc[page_index]
-            pil_img = page.render(scale=scale).to_pil()
-            page.close()
-        finally:
-            doc.close()
+            try:
+                width_pt, height_pt = page.get_size()
+                # Cap raster size on large sheets while leaving the source PDF intact.
+                scale = min(165 / 72, 3200 / max(width_pt, height_pt))
+                bitmap = page.render(scale=scale)
+                try:
+                    img_w, img_h = bitmap.width, bitmap.height
+                    pos = bitmap.get_posconv(page)
+                    x0, y0 = pos.to_page(0, img_h)
+                    xx, yx = pos.to_page(img_w, img_h)
+                    xy, yy = pos.to_page(0, 0)
+                    ctm = ((xx - x0) / width_pt, (yx - y0) / width_pt,
+                           (xy - x0) / height_pt, (yy - y0) / height_pt, x0, y0)
+                    pil_img = bitmap.to_pil().copy()
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
 
+    is_landscape = width_pt > height_pt
     if cancel_event and cancel_event.is_set():
-        return page_index, None, "", [], []
+        return None, (), "", [], [], ""
 
     gray = ImageOps.autocontrast(ImageOps.grayscale(pil_img), cutoff=1)
     if is_landscape:
         gray = ImageEnhance.Contrast(gray).enhance(1.3).filter(ImageFilter.SHARPEN)
 
-    img_w, img_h = gray.size
     sx = width_pt / max(1, img_w)
     sy = height_pt / max(1, img_h)
 
@@ -233,9 +237,10 @@ def ocr_page_lossless(
             output_type=pytesseract.Output.DICT,
             timeout=45,
         )
-    except RuntimeError:
-        # Per-page timeout protection for ultra-dense vector hatch drawings
-        return page_index, None, "(OCR timed out on ultra-dense drawing)", [], []
+    except RuntimeError as exc:
+        if str(exc) != "Tesseract process timeout":
+            raise
+        return None, (), "", [], [], "OCR timed out on this page."
 
     overlay_words: List[dict] = []
     grouped_lines: dict[Tuple[int, int, int], list] = {}
@@ -269,6 +274,7 @@ def ocr_page_lossless(
     full_text = "\n".join(ln for _, ln in line_texts_with_size)
     largest_lines = [ln for sz, ln in sorted(line_texts_with_size, key=lambda x: -x[0]) if sz >= 14.0][:5]
 
+    warning = ""
     # 90° clockwise rotation pass on right-edge vertical title block for landscape sheets
     if is_landscape and not (cancel_event and cancel_event.is_set()):
         crop_x = int(img_w * 0.80)
@@ -309,11 +315,13 @@ def ocr_page_lossless(
             if rot_lines:
                 tb_lines = list(dict.fromkeys(rot_lines + tb_lines))
                 full_text = (full_text + "\n\n[TITLE BLOCK]\n" + "\n".join(rot_lines)).strip()
-        except RuntimeError:
-            pass
+        except RuntimeError as exc:
+            if str(exc) != "Tesseract process timeout":
+                raise
+            warning = "Title block OCR timed out on this page."
 
     overlay_pdf = build_invisible_text_overlay(width_pt, height_pt, overlay_words) if overlay_words else None
-    return page_index, overlay_pdf, full_text, tb_lines, largest_lines
+    return overlay_pdf, ctm, full_text, tb_lines, largest_lines, warning
 
 
 def add_engineering_bookmarks(writer: pypdf.PdfWriter, results: List[PageResult]) -> None:
@@ -366,12 +374,18 @@ def process_pdf_lossless(
     workers: Optional[int] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
     cancel_event: Optional[threading.Event] = None,
+    *,
+    existing_text_only: bool = False,
 ) -> dict:
     if output_pdf is None:
         output_pdf = input_pdf.with_name(f"{input_pdf.stem}_searchable.pdf")
 
     reader = pypdf.PdfReader(str(input_pdf))
+    if reader.is_encrypted and not reader.decrypt(""):
+        raise ValueError("Open the PDF with its password and save an unlocked copy before processing.")
     total = len(reader.pages)
+    if total == 0:
+        raise ValueError("The PDF has no pages.")
     if progress_cb:
         progress_cb(4, f"Inspecting {total} page(s) for existing text...")
 
@@ -385,11 +399,11 @@ def process_pdf_lossless(
         txt = (page.extract_text() or "").strip()
         existing_texts.append(txt)
         w, h = float(page.mediabox.width), float(page.mediabox.height)
-        page_dims.append((w, h))
-        if len(txt) < 80:
+        page_dims.append((h, w) if page.rotation % 180 else (w, h))
+        if not existing_text_only and len(txt) < 80:
             ocr_indices.append(idx)
 
-    ocr_map: dict[int, Tuple[Optional[bytes], str, List[str], List[str]]] = {}
+    ocr_map: dict[int, Tuple[Optional[bytes], tuple, str, List[str], List[str], str]] = {}
 
     if ocr_indices:
         # ThreadPoolExecutor runs external C++ tesseract.exe processes in true parallel
@@ -409,8 +423,6 @@ def process_pdf_lossless(
                     ocr_page_lossless,
                     str(input_pdf),
                     idx,
-                    page_dims[idx][0],
-                    page_dims[idx][1],
                     cancel_event,
                 ): idx
                 for idx in ocr_indices
@@ -419,8 +431,7 @@ def process_pdf_lossless(
                 if cancel_event and cancel_event.is_set():
                     pool.shutdown(wait=False, cancel_futures=True)
                     raise RuntimeError("Cancelled by user.")
-                idx, ov, txt, tb, lg = fut.result()
-                ocr_map[idx] = (ov, txt, tb, lg)
+                ocr_map[futs[fut]] = fut.result()
                 done += 1
                 if progress_cb:
                     pct = 10 + int((done / len(ocr_indices)) * 78)
@@ -432,25 +443,31 @@ def process_pdf_lossless(
     if progress_cb:
         progress_cb(90, "Merging lossless text layer & building PDF bookmarks...")
 
-    writer = pypdf.PdfWriter()
+    writer = pypdf.PdfWriter(clone_from=reader)
     results: List[PageResult] = []
 
     for idx in range(total):
+        if cancel_event and cancel_event.is_set():
+            raise RuntimeError("Cancelled by user.")
         w, h = page_dims[idx]
-        orig_page = reader.pages[idx]
+        warning = ""
         if idx in ocr_map:
-            ov_bytes, txt, tb_lines, lg_lines = ocr_map[idx]
+            ov_bytes, ctm, txt, tb_lines, lg_lines, warning = ocr_map[idx]
             if ov_bytes:
                 ov_page = pypdf.PdfReader(io.BytesIO(ov_bytes)).pages[0]
-                orig_page.merge_page(ov_page)
-            ocr_applied = True
+                writer.pages[idx].merge_transformed_page(ov_page, ctm)
+            native = existing_texts[idx]
+            if native and not all(line in txt for line in native.splitlines()):
+                txt = "\n".join(filter(None, (native, txt)))
+            ocr_applied = ov_bytes is not None
         else:
             txt = existing_texts[idx]
+            if existing_text_only and not txt:
+                warning = "No existing text. Run OCR in Revu or HVAC OCR Studio."
             tb_lines = []
             lg_lines = [ln.strip() for ln in txt.splitlines()[:3] if ln.strip()]
             ocr_applied = False
 
-        writer.add_page(orig_page)
         sheets, tags, caps, csi = extract_entities(txt)
         cats, is_diag, title, sched_lines = classify_page(txt, sheets, w, h, tb_lines, lg_lines)
         results.append(
@@ -467,22 +484,25 @@ def process_pdf_lossless(
                 title_block_lines=tb_lines,
                 schedule_lines=sched_lines,
                 text=txt,
+                ocr_warning=warning,
             )
         )
 
     add_engineering_bookmarks(writer, results)
+    if cancel_event and cancel_event.is_set():
+        raise RuntimeError("Cancelled by user.")
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
     with open(output_pdf, "wb") as f:
         writer.write(f)
 
     if progress_cb:
-        progress_cb(100, f"Done — {total} page(s) searchable.")
+        progress_cb(100, f"Done — {total} page(s) processed.")
 
     return {
         "source_file": str(input_pdf),
         "output_pdf": str(output_pdf),
         "total_pages": total,
-        "pages_ocr_processed": len(ocr_indices),
+        "pages_ocr_processed": sum(r.ocr_applied for r in results),
         "pages": [asdict(r) for r in results],
     }
 
