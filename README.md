@@ -11,7 +11,7 @@
 
 ## Open the export in Bluebeam Revu
 
-- Press **Alt+B** to open the Bookmarks panel. Expand **Controls Takeoff** to find estimating source pages by type, or **Drawing Index** to jump to the sheet list.
+- Press **Alt+B** to open the Bookmarks panel. Start with **Bid Review** if it’s present. Expand **Controls Takeoff** to find estimating source pages by type, or **Drawing Index** to jump to the sheet list.
 - In the Markups List, look for the author **HVAC OCR Studio** to review, hide, or remove generated highlights. Highlights appear only where the app can locate the text on the PDF page.
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
@@ -20,7 +20,11 @@
 
 In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
 
-Select **Download takeoff CSV** for an estimator worksheet. It includes one row per exact equipment tag found on a schedule, schematic, sequence, or points-list sheet, with references grouped by source type. The PDF preserves source bookmarks and adds the Controls Takeoff and Drawing Index groups, or a drawing sheet list when the index has no usable links. Equipment highlights are limited to schedules, schematics, and points lists. It flags spelling variants, existing-equipment notation, demolition-sheet mentions, and missing schedule evidence where detected. Equipment references can include interlocks and common details on the same page. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
+**Bid Review** groups potential tag variants, existing or demolition scope, and missing exact schedule matches. Each bookmark jumps to a source page. Tags with the same issue on the same page share a bookmark. The takeoff CSV lists every affected tag with its review notes.
+
+Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
+
+Equipment highlights are limited to schedules, schematics, and points lists. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
 
@@ -47,6 +51,8 @@ Studio processes PDFs in your browser. The app loads its PDF and OCR libraries f
 The Windows desktop app is [archived](archive/desktop/README.md).
 
 ## Changes
+
+- **Bid Review** adds source bookmarks for estimating exceptions and labels typical and OCR-inferred sources in the takeoff CSV.
 
 - **Bluebeam-first OCR** checks the PDF on upload and offers browser OCR for pages that appear to need it.
 

@@ -33,7 +33,7 @@
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
-    'exportGroup', 'outputName', 'resultSummary', 'resultWarning',
+    'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
     'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -542,8 +542,10 @@
       const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
       for (let i = 0; i < results.length; i++) {
         const result = results[i];
+        const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
+        result.inferredTags = result.tags.filter((tag) => !exact.has(tag));
       }
       const takeoff = buildTakeoff(results);
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
@@ -648,6 +650,19 @@
     const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
     const ctx = pdf.context;
     const sections = [];
+    const bidReviewMarker = PDFName.of('HVACOCRStudioBidReview');
+    if (takeoff.reviewGroups.length) {
+      sections.push({
+        title: 'Bid Review', collapsed: true, marker: bidReviewMarker,
+        children: takeoff.reviewGroups.map(({ title, items }) => ({
+          title,
+          children: items.map(({ page, pageNumber, tags }) => {
+            const more = tags.length > 3 ? ` +${tags.length - 3} more` : '';
+            return { title: `${page} · ${tags.slice(0, 3).join(', ')}${more}`, page: pageNumber };
+          })
+        }))
+      });
+    }
     const scope = Object.entries(HvacControlsTakeoff.kinds).map(([kind, title]) => ({
       title,
       children: takeoff.references.filter((ref) => ref.kind === kind).map((ref) => ({
@@ -670,11 +685,35 @@
         title: `${result.sheets[0]} · ${result.inferredTitle}`, page: result.pageNumber
       })) });
     }
-    if (!sections.length) return;
-
     const outlines = PDFName.of('Outlines');
+    const first = PDFName.of('First');
+    const last = PDFName.of('Last');
+    const next = PDFName.of('Next');
+    const prev = PDFName.of('Prev');
+    const count = PDFName.of('Count');
     let rootRef = pdf.catalog.get(outlines);
     let root = pdf.catalog.lookupMaybe(outlines, PDFDict);
+    if (root) {
+      // Replace our previous review when a prepared PDF is run through Studio again.
+      for (let ref = root.get(first); ref instanceof PDFRef;) {
+        const item = ctx.lookupMaybe(ref, PDFDict);
+        if (!item) break;
+        const following = item.get(next);
+        if (item.has(bidReviewMarker)) {
+          const previous = item.get(prev);
+          const link = (dict, key, value) => value ? dict.set(key, value) : dict.delete(key);
+          if (previous) link(ctx.lookup(previous, PDFDict), next, following);
+          else link(root, first, following);
+          if (following) link(ctx.lookup(following, PDFDict), prev, previous);
+          else link(root, last, previous);
+          const visible = 1 + Math.max(0, item.lookupMaybe(count, PDFNumber)?.asNumber() ?? 0);
+          root.set(count, PDFNumber.of(Math.max(0, (root.lookupMaybe(count, PDFNumber)?.asNumber() ?? 0) - visible)));
+          break;
+        }
+        ref = following;
+      }
+    }
+    if (!sections.length) return;
     if (!(rootRef instanceof PDFRef)) {
       root ??= ctx.obj({ Type: outlines });
       rootRef = ctx.register(root);
@@ -682,9 +721,6 @@
     }
 
     function appendItems(parent, parentRef, items) {
-      const first = PDFName.of('First');
-      const last = PDFName.of('Last');
-      const count = PDFName.of('Count');
       let previous = parent.get(last);
       let visible = 0;
       for (const item of items) {
@@ -693,11 +729,16 @@
         let target = item;
         while (target.children) target = target.children[0];
         dict.set(PDFName.of('Dest'), ctx.obj([pages[target.page - 1].ref, PDFName.of('Fit')]));
-        if (item.children) visible += appendItems(dict, ref, item.children);
+        if (item.marker) dict.set(item.marker, item.marker);
+        if (item.children) {
+          const children = appendItems(dict, ref, item.children);
+          if (item.collapsed) dict.set(count, PDFNumber.of(-children));
+          else visible += children;
+        }
         ctx.assign(ref, dict);
         if (previous) {
-          dict.set(PDFName.of('Prev'), previous);
-          ctx.lookup(previous, PDFDict).set(PDFName.of('Next'), ref);
+          dict.set(prev, previous);
+          ctx.lookup(previous, PDFDict).set(next, ref);
         } else {
           parent.set(first, ref);
         }
@@ -847,6 +888,7 @@
     state.results = output.results;
     state.takeoff = output.takeoff;
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
+    el.bidReviewHint.hidden = !output.takeoff.reviewGroups.length;
     el.outputName.textContent = `${baseStem()}_searchable.pdf`;
     el.resultSummary.textContent = [
       formatCount(output.results.length, 'page processed', 'pages processed'),
