@@ -30,7 +30,7 @@ h2 { font-size: clamp(1.3rem, 4vw, 1.7rem); line-height: 1.25; }
   min-height: 11rem; display: grid; place-content: center; justify-items: center;
   gap: .6rem; border: 2px dashed #a7b7cf; border-radius: .55rem; background: #f5f8ff;
 }
-.drop-zone p, .privacy, .filename, .handoff, .options p { color: var(--muted); }
+.drop-zone p, .privacy, .filename, .handoff { color: var(--muted); }
 .drop-zone.drop-active { background: #e8f0ff; border-color: var(--blue); }
 .privacy { font-size: .875rem; text-align: center; margin-top: .85rem; }
 button { font: inherit; cursor: pointer; }
@@ -61,10 +61,6 @@ details summary { cursor: pointer; font-weight: 620; }
 .auxiliary { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: .65rem 1.5rem; margin-top: .85rem; }
 .auxiliary summary, .text-button { min-height: 44px; padding: .55rem .2rem; }
 .text-button { color: var(--blue-dark); background: none; border: 0; text-decoration: underline; text-underline-offset: .17em; }
-.options { background: white; border: 1px solid var(--line); border-radius: .45rem; padding: .75rem; }
-.options label { display: flex; align-items: center; gap: .45rem; }
-.options input { inline-size: 1rem; block-size: 1rem; margin: 0; accent-color: var(--blue); }
-.options p { font-size: .875rem; margin-top: .25rem; }
 @media (max-width: 440px) {
   .actions button { width: 100%; }
 }

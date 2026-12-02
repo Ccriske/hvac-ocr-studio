@@ -1,19 +1,18 @@
 # HVAC OCR Studio
 
-[Open HVAC OCR Studio](https://ccriske.github.io/hvac-ocr-studio/) to prepare mechanical drawings and Division 23 specifications for Bluebeam Revu. Studio adds sheet bookmarks, drawing index links, and editable highlights. It uses selectable PDF text where possible and runs OCR locally where needed.
+[Open HVAC OCR Studio](https://ccriske.github.io/hvac-ocr-studio/) to prepare mechanical drawings and Division 23 specifications for Bluebeam Revu. Studio adds sheet bookmarks, drawing index links, and editable highlights. It automatically reuses selectable PDF text and recommends Bluebeam Revu when pages appear to need OCR.
 
 ## Process a plan set
 
 1. Select **Choose PDF** or drop a single plan PDF onto the page. Processing starts automatically. **Try the sample** runs a synthetic set with a drawing index, schedules, and rotated title blocks.
-2. The progress display shows the current step and gives you a **Cancel** button.
-3. Select **Download PDF** once the file is ready. Open it in Bluebeam Revu to view the sheets, use the bookmarks, and review the markups. The export preserves page order, vector drawings, and existing bookmarks. The result summary reports how many sheets were identified and how many drawing index links are available.
+2. Studio checks each page for selectable text. If it recommends OCR, open the original PDF in Revu and use **Document → OCR**. Save the PDF and choose the saved copy in Studio. Use **Run OCR here** to process the flagged pages in your browser. The sample runs its browser OCR automatically.
+3. Select **Download PDF** once the file is ready. Open it in Bluebeam Revu to view the sheets, use the bookmarks, and review the markups. The export preserves page order, vector drawings, and existing bookmarks. The result summary shows pages processed, controls reference pages, and drawing index links.
 4. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
 
 ## Open the export in Bluebeam Revu
 
-- Press **Alt+B** to open the Bookmarks panel. The export groups drawings by type and includes an **Equipment Cross-Reference**. Expand an equipment tag such as `AHU-1` to jump to pages that mention it.
+- Press **Alt+B** to open the Bookmarks panel. Expand **Controls Takeoff** to find estimating source pages by type, or **Drawing Index** to jump to the sheet list.
 - In the Markups List, look for the author **HVAC OCR Studio** to review, hide, or remove generated highlights. Highlights appear only where the app can locate the text on the PDF page.
-- If the team runs OCR in Revu, save the PDF from Revu, then open **Processing options** and select **Use existing PDF text only** before choosing it. Studio builds the same bookmarks and highlights from the saved text. Pages without selectable text are identified in the workspace.
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
 
@@ -21,7 +20,7 @@
 
 In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
 
-Download **Controls takeoff CSV** for an estimator worksheet. It includes one row per exact equipment tag found on a schedule, schematic, sequence, or points-list sheet, with references grouped by source type. The PDF preserves source bookmarks and adds the Controls Takeoff and Drawing Index groups, or a drawing sheet list when the index has no usable links. Equipment highlights are limited to schedules, schematics, and points lists. It flags spelling variants, existing-equipment notation, demolition-sheet mentions, and missing schedule evidence where detected. Equipment references can include interlocks and common details on the same page. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
+Select **Download takeoff CSV** for an estimator worksheet. It includes one row per exact equipment tag found on a schedule, schematic, sequence, or points-list sheet, with references grouped by source type. The PDF preserves source bookmarks and adds the Controls Takeoff and Drawing Index groups, or a drawing sheet list when the index has no usable links. Equipment highlights are limited to schedules, schematics, and points lists. It flags spelling variants, existing-equipment notation, demolition-sheet mentions, and missing schedule evidence where detected. Equipment references can include interlocks and common details on the same page. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
 
@@ -29,7 +28,11 @@ The CSV is a review worksheet. It does not connect to BidTracer or populate an e
 
 Studio reads a drawing index or sheet list by finding its column headers and matching sheet numbers with titles on the same row. The printed value in a labeled title-block field takes precedence over nearby callouts, and the highlight uses that field’s location. It matches using title-block text, PDF page labels, and distinctive headings. For sheets it cannot match to the index, it checks page headings and Division 23 section headings. A reference such as “See M-601” is treated as a reference, and conflicting or weak evidence can leave a page unclassified. When a set has a consistent labeled sheet-ID field, Studio skips uncertain identities and avoids using body notes as sheet titles.
 
-Title-block OCR checks all four page edges on portrait and landscape sheets at 0°, 90°, 180°, and 270°. It also checks for explicitly labeled sheet numbers inside the page when edge text does not identify the sheet. A scanned title block can be recovered on a page with selectable body text. Low-resolution scans, ambiguous sheet numbers, and text split across unusual layouts can still require review.
+Browser OCR checks all four page edges on portrait and landscape sheets at 0°, 90°, 180°, and 270°. It also checks for explicitly labeled sheet numbers inside the page when edge text does not identify the sheet. Low-resolution scans, ambiguous sheet numbers, and text split across unusual layouts can still require review.
+
+## How the OCR check works
+
+Studio looks for usable selectable text, including text saved by OCR and text embedded when the PDF was created. Pages with little selectable text and substantial raster or vector drawing content may need OCR. Blank pages and simple graphics generally pass without a prompt. This is a page-level check. A page with sufficient body text and an image-only title block can pass, so review any missing sheet IDs in Bluebeam.
 
 ## Data handling
 
@@ -39,11 +42,13 @@ Studio processes PDFs in your browser. The app loads its PDF and OCR libraries f
 
 - GitHub Pages deploys the static files in `site/` from `main`. There is no build step.
 - For local development, run `python -m http.server 8000 --directory site` and open `http://localhost:8000`.
-- Run `node --test tests/*.test.cjs` for the export layout and controls takeoff tests.
+- Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, and controls takeoff tests.
 
 The Windows desktop app is [archived](archive/desktop/README.md).
 
 ## Changes
+
+- **Bluebeam-first OCR** checks the PDF on upload and offers browser OCR for pages that appear to need it.
 
 - **Controls estimating handoff** groups scope references in the PDF and adds a takeoff worksheet with equipment, evidence, and review fields.
 
