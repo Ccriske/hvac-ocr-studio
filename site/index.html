@@ -60,6 +60,10 @@
       Use existing PDF text only
     </label>
     <span class="ml-2 text-slate-500">For PDFs saved after Bluebeam Revu OCR.</span>
+    <label class="ml-4 inline-flex items-center gap-2">
+      <input id="highlightBookmarks" type="checkbox" class="accent-amber-500">
+      Highlight bookmarked sheet numbers and equipment tags
+    </label>
   </div>
 
   <!-- Slim Progress Strip -->
@@ -114,7 +118,7 @@
       <div class="text-xs text-slate-500">
         Want to test it first?
         <button id="btnLoadSample" type="button" class="text-blue-600 hover:text-blue-700 font-medium underline underline-offset-2 ml-1">
-          Load 4-page sample HVAC package
+          Load sample HVAC package
         </button>
       </div>
     </div>
@@ -133,6 +137,10 @@
           <button type="button" data-cat="all" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium bg-slate-100 text-slate-900">
             <span>All Pages</span>
             <span id="cntAll" class="mono text-slate-500">0</span>
+          </button>
+          <button type="button" data-cat="sheet_index" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
+            <span>Drawing Index</span>
+            <span class="mono text-slate-400" data-count="sheet_index">0</span>
           </button>
           <button type="button" data-cat="floorplan" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
             <span>Floor Plans</span>
@@ -153,6 +161,22 @@
           <button type="button" data-cat="schedule" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
             <span>Schedules</span>
             <span id="cntSchedules" class="mono text-slate-400">0</span>
+          </button>
+          <button type="button" data-cat="spec" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
+            <span>Division 23 Specs</span>
+            <span class="mono text-slate-400" data-count="spec">0</span>
+          </button>
+          <button type="button" data-cat="detail" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
+            <span>Details</span>
+            <span class="mono text-slate-400" data-count="detail">0</span>
+          </button>
+          <button type="button" data-cat="general" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
+            <span>General Notes &amp; Legends</span>
+            <span class="mono text-slate-400" data-count="general">0</span>
+          </button>
+          <button type="button" data-cat="unclassified" class="cat-btn w-full flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-slate-600 hover:bg-slate-50">
+            <span>Unclassified</span>
+            <span class="mono text-slate-400" data-count="unclassified">0</span>
           </button>
         </nav>
       </div>
@@ -245,7 +269,13 @@
       const EQUIPMENT_TAG_RE = /\b(AHU|RTU|VAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|FTR|CUH|B|P)-\d{1,4}[A-Z]?\b/gi;
       const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b/gi;
       const CSI_DIV23_RE = /\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b/gi;
-      const SHEET_NO_RE = /\b([MH]-?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b/gi;
+      const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)[-–— ]?\d{1,4}(?:\.\d{1,3})?[A-Z]?`;
+      const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
+      const INDEX_ROW_RE = new RegExp(String.raw`^(${SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$`, 'i');
+      const INDEX_HEADING_RE = /^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?(?:DRAWING\s+(?:INDEX|LIST)|SHEET\s+(?:INDEX|LIST)(?:\s+SCHEDULE)?|(?:INDEX|LIST)\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
+      const INDEX_COLUMNS_RE = /^(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#|ID)\s*[:|\-]?\s*(?:(?:SHEET|DRAWING)\s*)?(?:TITLE|NAME|DESCRIPTION)\s*$/i;
+      const SHEET_REFERENCE_RE = /\b(?:SEE|REFER TO|CONTINUED ON|SHOWN ON|PER\s+(?:SHEET|DRAWING))\b/i;
+      const DIV23_SECTION_RE = /^SECTION\s+23\s?\d{2}\s?\d{2}\b/i;
 
       const CAT_LABELS = {
         floorplan: 'Floor Plan',
@@ -253,7 +283,11 @@
         sequence_of_ops: 'Sequence of Ops',
         diagram: 'Diagram',
         schedule: 'Schedule',
-        spec: 'Spec'
+        spec: 'Spec',
+        sheet_index: 'Drawing Index',
+        detail: 'Detail',
+        general: 'General Notes & Legends',
+        unclassified: 'Unclassified'
       };
 
       const state = {
@@ -272,6 +306,7 @@
       const el = {
         emptyState: document.getElementById('emptyState'),
         existingTextOnly: document.getElementById('existingTextOnly'),
+        highlightBookmarks: document.getElementById('highlightBookmarks'),
         workbench: document.getElementById('workbench'),
         dropZone: document.getElementById('dropZone'),
         pdfInput: document.getElementById('pdfInput'),
@@ -343,8 +378,7 @@
         return {
           tags: uniq(EQUIPMENT_TAG_RE, 0),
           capacities: uniq(CAPACITY_RE, 0),
-          csi: uniq(CSI_DIV23_RE, 1),
-          sheets: uniq(SHEET_NO_RE, 1)
+          csi: uniq(CSI_DIV23_RE, 1)
         };
       }
 
@@ -355,7 +389,7 @@
         return 'fine';
       }
 
-      function analyzeStructure(lines, canvasW, canvasH, pageW, pageH, fullText, sheets) {
+      function analyzeStructure(lines, canvasW, canvasH, pageW, pageH) {
         const scaleY = pageH / Math.max(1, canvasH);
         const isLandscape = pageW > pageH;
         const fontLines = [];
@@ -378,34 +412,144 @@
           }
         }
 
-        const upper = fullText.toUpperCase();
-        const cats = new Set();
-        const isFloor = /\b(FLOOR\s*PLAN|HVAC\s*PLAN|MECHANICAL\s*PLAN|DUCTWORK\s*PLAN|PIPING\s*PLAN|ROOF\s*PLAN)\b/.test(upper) || sheets.some((s) => /^M-?1\d{2}/.test(s));
-        const isCtrl = /\b(CONTROL\s*DIAGRAM|CONTROLS\s*DIAGRAM|DDC\s*DIAGRAM|BAS\s*DIAGRAM|POINTS\s*LIST|WIRING\s*DIAGRAM)\b/.test(upper) || sheets.some((s) => /^M-?[78]\d{2}/.test(s));
-        const isSoo = /\b(SEQUENCE\s+OF\s+OPERATIONS?|SEQUENCES\s+OF\s+OPERATION|CONTROL\s+SEQUENCE|23\s?09\s?93)\b/.test(upper);
-        const isDiag = isCtrl || /\b(FLOW\s*DIAGRAM|SCHEMATIC|RISER\s*DIAGRAM|AIRFLOW\s*DIAGRAM|HYDRONIC\s*DIAGRAM|DIAGRAM)\b/.test(upper) || sheets.some((s) => /^M-?5\d{2}/.test(s));
-        const isSched = /\b(EQUIPMENT\s*SCHEDULE|AHU\s*SCHEDULE|RTU\s*SCHEDULE|VAV\s*SCHEDULE|FAN\s*SCHEDULE|MECHANICAL\s*SCHEDULES?)\b/.test(upper) || sheets.some((s) => /^M-?6\d{2}/.test(s));
-        const isSpec = /\b(PART\s+1\s*[-–]\s*GENERAL|SECTION\s+23\s?\d{2}\s?\d{2})\b/.test(upper);
+        return { fontLines, titleBlockLines, scheduleLines };
+      }
 
-        if (isFloor) cats.add('floorplan');
-        if (isCtrl) cats.add('control_diagram');
-        if (isSoo) cats.add('sequence_of_ops');
-        if (isDiag && !isCtrl) cats.add('diagram');
-        if (isSched) cats.add('schedule');
-        if (isSpec && !isSoo) cats.add('spec');
-        if (cats.size === 0) cats.add(isLandscape ? 'floorplan' : 'spec');
+      const TITLE_CATEGORIES = [
+        ['sequence_of_ops', /\b(?:SEQUENCES? OF OPERATIONS?|CONTROL SEQUENCE)\b/i],
+        ['control_diagram', /\b(?:(?:CONTROL[S]?|DDC|BAS|WIRING)\s+(?:DIAGRAMS?|SCHEMATICS?)|POINTS LIST)\b/i],
+        ['schedule', /\bSCHEDULES?\b/i],
+        ['diagram', /\b(?:DIAGRAMS?|SCHEMATICS?|RISERS?)\b/i],
+        ['floorplan', /\bPLANS?\b/i],
+        ['detail', /\bDETAILS?\b/i],
+        ['general', /\b(?:NOTES|LEGEND|SYMBOLS|ABBREVIATIONS|COVER)\b/i]
+      ];
+      const sheetKey = (number) => number.toUpperCase().replace(/[-–—\s]/g, '');
+      const textLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
-        const titleCand = fontLines.find((l) => l.tier === 'title' || l.tier === 'heading');
-        const inferredTitle = titleCand ? titleCand.text : (fullText.split('\n')[0] || 'Untitled Sheet').slice(0, 72);
+      function readSheetIndex(text) {
+        const lines = textLines(text);
+        const rows = new Map();
+        if (!lines.slice(0, 18).some((line) => INDEX_HEADING_RE.test(line) || INDEX_COLUMNS_RE.test(line))) return rows;
+        for (let i = 0; i < lines.length; i++) {
+          const row = lines[i].match(INDEX_ROW_RE);
+          if (!row) continue;
+          let [, number, title] = row;
+          const following = lines[i + 1] || '';
+          if (!title && following && !INDEX_ROW_RE.test(following) && !INDEX_COLUMNS_RE.test(following)) title = following;
+          const key = sheetKey(number);
+          if (title.length >= 3 && title.length <= 135 && /[A-Z]{2}/i.test(title) && !SHEET_REFERENCE_RE.test(title) && !rows.has(key)) {
+            rows.set(key, { number: number.toUpperCase(), title });
+          }
+        }
+        return rows.size >= 2 ? rows : new Map();
+      }
 
-        return {
-          categories: Array.from(cats),
-          isAnyDiagram: isDiag,
-          inferredTitle,
-          fontLines,
-          titleBlockLines,
-          scheduleLines
-        };
+      function categoriesForTitle(title, number) {
+        if (number && !/^[MH]/i.test(number)) return [];
+        if (!number && !/\b(?:MECHANICAL|HVAC|DUCT\w*|PIPING|HYDRONIC|CONTROL\w*|DDC|BAS|AHU|RTU|VAV|EQUIPMENT|SEQUENCE)\b/i.test(title)) return [];
+        const categories = TITLE_CATEGORIES.filter(([, pattern]) => pattern.test(title)).map(([category]) => category);
+        return categories.includes('control_diagram') ? categories.filter((c) => c !== 'diagram') : categories;
+      }
+
+      function identifySheet(lines, titleBlock, label, index) {
+        if (new RegExp(`^${SHEET_ID}$`, 'i').test(label)) return label.toUpperCase();
+        const edges = [...lines.slice(0, 7), ...lines.slice(-7)];
+        for (const [evidence, allowTitle] of [[titleBlock, true], [edges, false], [edges, true]]) {
+          const candidates = new Map();
+          for (const line of evidence) {
+            if (line.length > 135 || SHEET_REFERENCE_RE.test(line)) continue;
+            const clean = line.replace(/^(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#)?\s*[:#]?\s+/i, '');
+            const numbers = [...clean.matchAll(SHEET_NO_RE)];
+            if (numbers.length !== 1) continue;
+            const match = numbers[0];
+            const number = match[0].toUpperCase();
+            const key = sheetKey(number);
+            const rest = (clean.slice(0, match.index) + ' ' + clean.slice(match.index + number.length)).replace(/^[\s:|–—-]+|[\s:|–—-]+$/g, '');
+            const indexed = index.get(key);
+            if (!rest || (allowTitle && (
+              (indexed && rest.toLowerCase().includes(indexed.title.toLowerCase())) || categoriesForTitle(rest, number).length
+            ))) candidates.set(key, number);
+          }
+          if (candidates.size === 1) return candidates.values().next().value;
+          if (candidates.size) return '';
+        }
+        return '';
+      }
+
+      function classifyDocument(results) {
+        const indexPages = new Set();
+        const index = new Map();
+        const conflicts = new Set();
+        for (const result of results) {
+          const rows = readSheetIndex(result.text);
+          if (rows.size) indexPages.add(result.pageNumber);
+          for (const [key, row] of rows) {
+            const previous = index.get(key);
+            if (previous && previous.title.toLowerCase() !== row.title.toLowerCase()) conflicts.add(key);
+            if (!previous) index.set(key, { ...row, page: result.pageNumber });
+          }
+        }
+        for (const key of conflicts) index.delete(key);
+        const numbersByTitle = new Map();
+        const titleKey = (title) => title.toUpperCase().replace(/\s+/g, ' ');
+        for (const { number, title } of index.values()) {
+          if (title.split(/\s+/).length < 3) continue;
+          const key = titleKey(title);
+          if (!numbersByTitle.has(key)) numbersByTitle.set(key, []);
+          numbersByTitle.get(key).push(number);
+        }
+
+        for (const result of results) {
+          result.sheets = [];
+          result.categories = [];
+          result.isAnyDiagram = false;
+          result.indexPage = null;
+          result.classificationSource = 'unclassified';
+          if (indexPages.has(result.pageNumber)) {
+            result.categories = ['sheet_index'];
+            result.inferredTitle = 'Drawing Index';
+            result.classificationSource = 'index_page';
+            continue;
+          }
+          const lines = textLines(result.text);
+          const fallbackTitle = lines[0]?.slice(0, 135) || 'Untitled Sheet';
+          let sheet = identifySheet(lines, result.titleBlockLines, result.pageLabel, index);
+          const headings = [...new Set([...result.titleBlockLines, ...(!sheet || /^[MH]/i.test(sheet) ? lines.slice(0, 5) : [])])]
+            .filter((line) => line.length <= 135 && !SHEET_REFERENCE_RE.test(line));
+          const section = lines.slice(0, 6).find((line) => DIV23_SECTION_RE.test(line));
+          if (!sheet && !section) {
+            const titleMatches = new Set(headings.map((line) => numbersByTitle.get(titleKey(line))).filter((numbers) => numbers?.length === 1).flat());
+            if (titleMatches.size === 1) sheet = titleMatches.values().next().value;
+          }
+          const indexed = index.get(sheetKey(sheet));
+          if (indexed) {
+            sheet = indexed.number;
+            result.inferredTitle = indexed.title;
+            result.categories = categoriesForTitle(indexed.title, sheet);
+            if (!result.categories.length) result.categories = headings.map((line) => categoriesForTitle(line, sheet)).find((cats) => cats.length) || [];
+            result.classificationSource = 'sheet_index';
+            result.indexPage = indexed.page;
+          } else if (section && !sheet) {
+            const sequence = TITLE_CATEGORIES[0][1];
+            result.inferredTitle = lines.slice(0, 6).find((line) => sequence.test(line)) || section;
+            result.categories = [sequence.test(result.inferredTitle) || /23\s?09\s?93/.test(section) ? 'sequence_of_ops' : 'spec'];
+            result.classificationSource = 'section_heading';
+          } else {
+            for (const line of headings) {
+              const categories = categoriesForTitle(line, sheet);
+              if (!categories.length) continue;
+              result.categories = categories;
+              result.inferredTitle = line;
+              result.classificationSource = 'page_heading';
+              break;
+            }
+          }
+          result.inferredTitle ||= fallbackTitle;
+          if (sheet) result.sheets = [sheet];
+          if (!result.categories.length) result.categories = ['unclassified'];
+          result.isAnyDiagram = result.categories.some((c) => c === 'diagram' || c === 'control_diagram');
+        }
       }
 
       const nativeSession = document.querySelector('meta[name="hvac-native"]')?.content;
@@ -529,16 +673,123 @@
         page.pushOperators(...operators, endText(), popGraphicsState());
       }
 
+      async function addBookmarkHighlights(bytes, results, signal) {
+        updateProgress(97, 'Adding PDF highlight markups...');
+        const { PDFDocument, PDFHexString, PDFName, moveTo, lineTo, closePath, fill, setFillingRgbColor,
+          setGraphicsState } = window.PDFLib;
+        const output = await PDFDocument.load(bytes, { updateMetadata: false });
+        const pages = output.getPages();
+        const task = openPreview(bytes);
+        const cancel = () => void task.destroy().catch(() => {});
+        signal.addEventListener('abort', cancel, { once: true });
+        const measure = document.createElement('canvas').getContext('2d');
+        const ctx = output.context;
+        let added = 0;
+        try {
+          const preview = await task.promise;
+          for (const result of results) {
+            signal.throwIfAborted();
+            const refs = new Map();
+            const sheet = result.sheets[0];
+            const tags = new Set(result.tags);
+            if (!sheet && !tags.size) continue;
+            const previewPage = await preview.getPage(result.pageNumber);
+            const viewport = previewPage.getViewport({ scale: 1 });
+            const { items, styles } = await previewPage.getTextContent();
+            for (const item of items) {
+              if (!item.str?.trim() || item.width <= 0 || item.dir !== 'ltr') continue;
+              const hits = [...item.str.matchAll(EQUIPMENT_TAG_RE)]
+                .filter((match) => tags.has(match[0].toUpperCase()));
+              if (sheet) {
+                const match = [...item.str.matchAll(SHEET_NO_RE)].find((m) => sheetKey(m[0]) === sheetKey(sheet));
+                if (match) hits.push(match);
+              }
+              if (!hits.length) continue;
+              const [a, b, c, d, x, y] = item.transform;
+              const length = Math.hypot(a, b);
+              const height = Math.hypot(c, d);
+              if (!length || !height) continue;
+              measure.font = `16px ${styles[item.fontName]?.fontFamily || 'sans-serif'}`;
+              const textWidth = measure.measureText(item.str).width;
+              if (!textWidth) continue;
+
+              const point = (advance, rise) => [x + a * advance / length + c * rise, y + b * advance / length + d * rise];
+              const style = styles[item.fontName];
+              const top = Number.isFinite(style?.ascent) ? style.ascent : 0.85;
+              const bottom = Number.isFinite(style?.descent) ? Math.min(0, style.descent) : -0.15;
+              for (const hit of hits) {
+                const isSheet = sheet && sheetKey(hit[0]) === sheetKey(sheet);
+                const key = isSheet ? sheet : hit[0].toUpperCase();
+                const [vx] = viewport.convertToViewportPoint(x, y);
+                const priority = isSheet && vx >= 0.72 * viewport.width ? 2 : 1;
+                if ((refs.get(key)?.priority || 0) >= priority) continue;
+                const start = item.width * measure.measureText(item.str.slice(0, hit.index)).width / textWidth;
+                const end = item.width * measure.measureText(item.str.slice(0, hit.index + hit[0].length)).width / textWidth;
+                if (end <= start) continue;
+                const quad = [point(start, top), point(end, top), point(start, bottom), point(end, bottom)];
+                const xs = quad.map(([qx]) => qx);
+                const ys = quad.map(([, qy]) => qy);
+                const rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+                const [left, low, right, high] = previewPage.view;
+                if (rect[0] < left - 1 || rect[1] < low - 1 || rect[2] > right + 1 || rect[3] > high + 1) continue;
+                refs.set(key, { quad, rect, priority });
+              }
+            }
+            const page = pages[result.pageNumber - 1];
+            const existingAnnotations = page.node.Annots();
+            const existingNames = new Set();
+            for (let i = 0; i < (existingAnnotations?.size() || 0); i++) {
+              const annot = existingAnnotations.lookup(i);
+              const name = annot?.get?.(PDFName.of('NM'))?.decodeText?.();
+              if (name) existingNames.add(name);
+            }
+            const annotations = existingAnnotations || ctx.obj([]);
+            for (const [key, { quad, rect }] of refs) {
+              const annotationName = `HVAC OCR Studio p${result.pageNumber} ${key}`;
+              if (existingNames.has(annotationName)) continue;
+              const [left, bottom, right, top] = rect;
+              const relative = quad.map(([x, y]) => [x - left, y - bottom]);
+              const appearance = ctx.formXObject([
+                setGraphicsState('Marker'), setFillingRgbColor(1, 0.85, 0),
+                moveTo(...relative[0]), lineTo(...relative[1]), lineTo(...relative[3]),
+                lineTo(...relative[2]), closePath(), fill()
+              ], {
+                BBox: ctx.obj([0, 0, right - left, top - bottom]),
+                Resources: ctx.obj({ ExtGState: { Marker: { Type: 'ExtGState', BM: 'Multiply', ca: 0.38 } } })
+              });
+              const annot = ctx.obj({
+                Type: 'Annot', Subtype: 'Highlight', Rect: ctx.obj(rect), QuadPoints: ctx.obj(quad.flat()),
+                C: ctx.obj([1, 0.85, 0]), CA: 0.38, F: 4, P: page.ref,
+                AP: { N: ctx.register(appearance) }, NM: PDFHexString.fromText(annotationName),
+                T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText('Bookmark reference'),
+                Contents: PDFHexString.fromText(key)
+              });
+              annotations.push(ctx.register(annot));
+              added++;
+            }
+            if (!existingAnnotations && annotations.size()) page.node.set(PDFName.of('Annots'), annotations);
+          }
+          signal.throwIfAborted();
+          return added ? await output.save({ updateFieldAppearances: false }) : bytes;
+        } finally {
+          signal.removeEventListener('abort', cancel);
+          if (!signal.aborted) await task.destroy();
+        }
+      }
+
       function buildNativePdfBookmarks(pdf, results, pages) {
         const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
         const ctx = pdf.context;
         const sections = [
+          ['Drawing Index', (r) => r.categories.includes('sheet_index')],
           ['Floor Plans', (r) => r.categories.includes('floorplan')],
           ['Schedules', (r) => r.categories.includes('schedule')],
           ['Control Diagrams', (r) => r.categories.includes('control_diagram')],
           ['Sequence of Operations', (r) => r.categories.includes('sequence_of_ops')],
           ['All Diagrams & Schematics', (r) => r.isAnyDiagram],
-          ['Specifications (Div 23)', (r) => r.categories.includes('spec')]
+          ['Specifications (Div 23)', (r) => r.categories.includes('spec')],
+          ['Details', (r) => r.categories.includes('detail')],
+          ['General Notes & Legends', (r) => r.categories.includes('general')]
         ].map(([title, matches]) => ({
           title,
           children: results.filter(matches).map((r) => ({
@@ -631,6 +882,8 @@
         el.btnCancel.disabled = false;
         el.btnNewFile.disabled = true;
         el.existingTextOnly.disabled = true;
+        const highlightBookmarks = el.highlightBookmarks.checked;
+        el.highlightBookmarks.disabled = true;
         let nativeJobId;
         let previewTask;
 
@@ -675,7 +928,7 @@
             const report = await response.json();
             if (!response.ok) throw new Error(report.error);
             nativeJobId = null;
-            await hydrateFromNativeReport(report, signal);
+            await hydrateFromNativeReport(report, signal, highlightBookmarks);
             return;
           }
 
@@ -685,6 +938,7 @@
           const pdfDoc = await previewTask.promise;
           state.pdfDocProxy = pdfDoc;
           const total = pdfDoc.numPages;
+          const pageLabels = await pdfDoc.getPageLabels();
           const pageMeta = [];
           const ocrPages = [];
           for (let pageNum = 1; pageNum <= total; pageNum++) {
@@ -739,11 +993,12 @@
             const entities = extractEntities(finalText);
             const struct = analyzeStructure(
               lines, ocr?.text ? ocr.viewport.width : info.pageW, ocr?.text ? ocr.viewport.height : info.pageH,
-              info.pageW, info.pageH, finalText, entities.sheets
+              info.pageW, info.pageH
             );
             struct.titleBlockLines = [...new Set([...rotatedLines, ...struct.titleBlockLines])];
             state.results.push({
               pageNumber: info.pageNum,
+              pageLabel: pageLabels?.[info.pageNum - 1] || '',
               ocrWarning: existingTextOnly && !finalText ? 'No existing text. Run OCR in Revu or HVAC OCR Studio.' : '',
               ocrApplied: Boolean(ocr?.words.length || rotatedLines.length),
               text: finalText,
@@ -751,8 +1006,17 @@
               ...struct
             });
           }
+          classifyDocument(state.results);
           buildNativePdfBookmarks(outPdf, state.results, pages);
-          state.searchablePdfBytes = await outPdf.save();
+          const searchable = await outPdf.save();
+          state.searchablePdfBytes = highlightBookmarks
+            ? await addBookmarkHighlights(searchable, state.results, signal)
+            : searchable;
+          if (state.searchablePdfBytes !== searchable) {
+            const markedPreview = openPreview(state.searchablePdfBytes);
+            state.pdfDocProxy = await markedPreview.promise;
+            void previewTask.destroy().catch(() => {});
+          }
           signal.throwIfAborted();
           const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
 
@@ -781,6 +1045,7 @@
           state.controller = null;
           el.btnNewFile.disabled = false;
           el.existingTextOnly.disabled = false;
+          el.highlightBookmarks.disabled = false;
         }
       }
 
@@ -831,7 +1096,7 @@
         return state.results.filter((r) => {
           if (state.activeCategory === 'all_diagrams' && !r.isAnyDiagram) return false;
           if (state.activeCategory !== 'all' && state.activeCategory !== 'all_diagrams' && !r.categories.includes(state.activeCategory)) return false;
-          if (q && !r.text.toLowerCase().includes(q) && !r.inferredTitle.toLowerCase().includes(q)) return false;
+          if (q && !r.text.toLowerCase().includes(q) && !r.inferredTitle.toLowerCase().includes(q) && !r.sheets.some((sheet) => sheet.toLowerCase().includes(q))) return false;
           return true;
         });
       }
@@ -844,6 +1109,9 @@
         el.cntSoo.textContent = String(res.filter((r) => r.categories.includes('sequence_of_ops')).length);
         el.cntAllDiagrams.textContent = String(res.filter((r) => r.isAnyDiagram).length);
         el.cntSchedules.textContent = String(res.filter((r) => r.categories.includes('schedule')).length);
+        document.querySelectorAll('[data-count]').forEach((count) => {
+          count.textContent = String(res.filter((r) => r.categories.includes(count.dataset.count)).length);
+        });
 
         // Equipment Cross-Reference Links
         const tagMap = new Map();
@@ -903,7 +1171,8 @@
         el.activeSheetTitle.textContent = current ? current.inferredTitle : '';
         el.activeSheetMeta.textContent = current
           ? [...current.categories.map((c) => CAT_LABELS[c] || c),
-              current.ocrWarning || (current.ocrApplied ? 'OCR' : current.text ? 'Native Text' : 'No text')].join(' · ')
+              current.indexPage ? `Drawing index p.${current.indexPage}` : '',
+              current.ocrWarning || (current.ocrApplied ? 'OCR' : current.text ? 'Native Text' : 'No text')].filter(Boolean).join(' · ')
           : '';
 
         if (state.activeView === 'sheet') {
@@ -982,10 +1251,18 @@
         }
       }
 
-      // Built-in 4-page sample package (vertical 90° title blocks + Floor Plan, Schedule, Control Diagram, SOO)
+      // Built-in sample with a drawing index, scanned sheets and specifications.
       async function loadSamplePackage() {
         const { PDFDocument } = window.PDFLib;
         const pdfDoc = await PDFDocument.create();
+        const indexPage = pdfDoc.addPage([792, 528]);
+        [
+          'MECHANICAL DRAWING INDEX',
+          'SHEET NO.   SHEET TITLE',
+          'M-101   MECHANICAL FLOOR PLAN - LEVEL 1',
+          'M-601   MECHANICAL EQUIPMENT SCHEDULE',
+          'M-701   DDC CONTROL DIAGRAM'
+        ].forEach((line, index) => indexPage.drawText(line, { x: 45, y: 475 - 32 * index, size: index === 0 ? 22 : 14 }));
 
         async function addRasterPage(wPx, hPx, drawFn, wPt, hPt) {
           const c = document.createElement('canvas');
@@ -1075,7 +1352,7 @@
         }, 612, 792);
 
         const bytes = await pdfDoc.save();
-        await processPdfBuffer(bytes.buffer, 'sample_hvac_4page_package.pdf', false);
+        await processPdfBuffer(bytes.buffer, 'sample_hvac_package.pdf', false);
       }
 
       function triggerDownload(blob, filename) {
@@ -1093,17 +1370,15 @@
         return (state.fileName || 'hvac_document').replace(/\.pdf$/i, '');
       }
 
-      async function hydrateFromNativeReport(rep, signal) {
+      async function hydrateFromNativeReport(rep, signal, highlightBookmarks) {
         if (!rep?.pdf_base64) throw new Error('The desktop engine returned an empty result.');
         const bin = atob(rep.pdf_base64);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         state.fileName = rep.file_name || 'document.pdf';
-        state.searchablePdfBytes = bytes;
-        state.pdfDocProxy = await openPreview(bytes).promise;
-        signal.throwIfAborted();
         state.results = (rep.pages || []).map((pg) => ({
           pageNumber: pg.page_number,
+          pageLabel: pg.page_label || '',
           ocrApplied: pg.ocr_applied,
           ocrWarning: pg.ocr_warning || '',
           text: pg.text || '',
@@ -1111,13 +1386,18 @@
           capacities: pg.capacities || [],
           csi: pg.csi_sections || [],
           sheets: pg.sheet_numbers || [],
-          categories: pg.categories || ['spec'],
+          categories: pg.categories || ['unclassified'],
+          classificationSource: pg.classification_source || 'unclassified',
+          indexPage: pg.index_page ?? null,
           isAnyDiagram: Boolean(pg.is_any_diagram),
           inferredTitle: pg.inferred_title || 'Untitled Sheet',
           fontLines: [],
           titleBlockLines: pg.title_block_lines || [],
           scheduleLines: pg.schedule_lines || []
         }));
+        state.searchablePdfBytes = highlightBookmarks ? await addBookmarkHighlights(bytes, state.results, signal) : bytes;
+        state.pdfDocProxy = await openPreview(state.searchablePdfBytes).promise;
+        signal.throwIfAborted();
         state.activeCategory = 'all';
         state.activeView = 'sheet';
         state.selectedPageNum = 1;
@@ -1266,6 +1546,7 @@
           source_file: state.fileName,
           total_pages: state.results.length,
           links: {
+            drawing_index: state.results.filter((r) => r.categories.includes('sheet_index')).map((r) => r.pageNumber),
             floorplans: state.results.filter((r) => r.categories.includes('floorplan')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),
             control_diagrams: state.results.filter((r) => r.categories.includes('control_diagram')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),
             sequence_of_operations: state.results.filter((r) => r.categories.includes('sequence_of_ops')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),

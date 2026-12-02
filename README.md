@@ -8,7 +8,9 @@ A zero-clutter, lossless OCR and PDF bookmarking tool built specifically for HVA
 * **Lossless Vector-Preserving PDF Output:** Keeps original CAD vector linework, hatches, and native fonts 100% crisp at any zoom level by overlaying only an invisible (`Tr 3`) searchable text layer—never re-rasterizing drawings to JPEG.
 * **Font-Matched Selectable Text:** Scales each invisible OCR word horizontally and vertically to match the exact baseline, height, and width of the underlying printed or CAD text.
 * **90° Vertical Title Block Handling:** Automatically crops right-edge vertical title blocks on landscape sheets (24"×36", 30"×42"), rotates them 90° clockwise for OCR, and maps the invisible searchable text back onto the vertical title block.
+* **Drawing Index Classification:** Uses sheet numbers and titles from the drawing index when available. For sheets without an index match, Studio looks for title-block text, a page heading, or a Division 23 section heading. Uncertain sheets appear under Unclassified.
 * **Native Hierarchical PDF Bookmarks (`/Outlines`):** Automatically embeds a structured bookmark tree that opens natively in Bluebeam Revu, Adobe Acrobat, Chrome, and Edge:
+  * **Drawing Index**
   * **Floor Plans**
   * **Schedules**
   * **Control Diagrams**
@@ -59,7 +61,8 @@ Best for large 50–200+ page mechanical drawing sets.
 
 1. For Revu OCR, open the source PDF in Revu and run **Document > OCR** or **Batch > OCR**. For mechanical sheets, consider **CAD Drawing** and **Detect Vertical Text**. Save the PDF.
 2. In HVAC OCR Studio, select **Use existing PDF text only**, then open the Revu-saved PDF. Studio uses the saved text, preserves existing bookmarks, and adds HVAC bookmarks. Pages with no saved text are identified in the workspace.
-3. Download the bookmarked PDF, open it in Revu, and press **Alt+B** to view the native bookmarks. For automatic local OCR in Studio, leave **Use existing PDF text only** unchecked.
+3. To add PDF highlight markups, select **Highlight bookmarked sheet numbers and equipment tags** before opening your PDF in Studio. Studio marks the sheet number and one occurrence per referenced equipment tag on each page where it can locate the text.
+4. Download the bookmarked PDF, open it in Revu, and press **Alt+B** to view the native bookmarks. To review or remove generated highlights, look for **HVAC OCR Studio** in the Markups List. For automatic local OCR in Studio, leave **Use existing PDF text only** unchecked.
 
 [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html)
 
