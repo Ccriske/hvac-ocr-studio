@@ -5,7 +5,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'site/index.html'
+      - 'site/**'
       - 'hvac_ocr_desktop.py'
       - 'hvac_pdf_ocr.py'
       - '.github/workflows/build-windows-exe.yml'

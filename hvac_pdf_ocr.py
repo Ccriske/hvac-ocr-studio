@@ -543,6 +543,7 @@ def process_pdf_lossless(
     cancel_event: Optional[threading.Event] = None,
     *,
     existing_text_only: bool = False,
+    add_bookmarks: bool = True,
 ) -> dict:
     if output_pdf is None:
         output_pdf = input_pdf.with_name(f"{input_pdf.stem}_searchable.pdf")
@@ -641,7 +642,10 @@ def process_pdf_lossless(
             ov_bytes, ctm, txt, tb_lines, warning = ocr_map[idx]
             if ov_bytes:
                 ov_page = pypdf.PdfReader(io.BytesIO(ov_bytes)).pages[0]
-                writer.pages[idx].merge_transformed_page(ov_page, ctm)
+                output_page = writer.pages[idx]
+                output_page.merge_transformed_page(ov_page, ctm)
+                # Merging expands the original content streams. Store them compressed again.
+                output_page.compress_content_streams()
             tb_lines = list(dict.fromkeys(tb_lines + native_title_blocks[idx]))
             native = existing_texts[idx]
             if native and not all(line in txt for line in native.splitlines()):
@@ -673,8 +677,9 @@ def process_pdf_lossless(
             )
         )
 
-    classify_document(results)
-    add_engineering_bookmarks(writer, results)
+    if add_bookmarks:
+        classify_document(results)
+        add_engineering_bookmarks(writer, results)
     if cancel_event and cancel_event.is_set():
         raise RuntimeError("Cancelled by user.")
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
