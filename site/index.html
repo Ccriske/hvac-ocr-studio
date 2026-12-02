@@ -264,6 +264,7 @@
 
       // Regex extractors
       const EQUIPMENT_TAG_RE = /\b(AHU|RTU|VAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|FTR|CUH|B|P)-\d{1,4}[A-Z]?\b/gi;
+      const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
       const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b/gi;
       const CSI_DIV23_RE = /\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b/gi;
       const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
@@ -867,9 +868,12 @@
           }
           const positions = new Map();
           const spatialSet = classifyDocument(results, layouts, positions);
-          const aliases = HvacSheetNavigation.equipmentAliases(results);
-          for (const result of results) {
-            result.tags = [...new Set(result.tags.map((tag) => aliases.get(tag) || tag))].sort();
+          const lookalikes = results.map((result) => [...result.text.matchAll(EQUIPMENT_LOOKALIKE_RE)].map((match) => match[0].toUpperCase()));
+          const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
+          for (let i = 0; i < results.length; i++) {
+            const result = results[i];
+            const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
+            result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
           }
           buildNativePdfBookmarks(output, results, pages);
           updateProgress(97, 'Adding drawing index links and highlighted references...');
@@ -887,7 +891,7 @@
               const { items, styles } = await previewPage.getTextContent();
               for (const item of items) {
                 if (!item.str) continue;
-                const hits = [...item.str.matchAll(EQUIPMENT_TAG_RE)]
+                const hits = [...item.str.matchAll(EQUIPMENT_TAG_RE), ...item.str.matchAll(EQUIPMENT_LOOKALIKE_RE)]
                   .map((match) => ({ match, key: aliases.get(match[0].toUpperCase()) || match[0].toUpperCase() }))
                   .filter((hit) => tags.has(hit.key));
                 if (addSheetByText) {

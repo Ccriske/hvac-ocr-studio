@@ -122,19 +122,22 @@
     });
   }
 
-  function equipmentAliases(results) {
+  function equipmentAliases(results, lookalikes = []) {
     const frequency = new Map();
-    for (const result of results) {
-      for (const tag of new Set(result.tags)) frequency.set(tag, (frequency.get(tag) || 0) + 1);
+    for (let i = 0; i < results.length; i++) {
+      for (const tag of new Set([...results[i].tags, ...(lookalikes[i] || [])])) {
+        frequency.set(tag, (frequency.get(tag) || 0) + 1);
+      }
     }
     const aliases = new Map();
     const scheduleTags = new Set(results.filter((result) => result.categories.includes('schedule')).flatMap((result) => result.tags));
     for (const [tag, count] of frequency) {
       if (count !== 1) continue;
       const match = tag.match(/^([A-Z]+-)(\d+)([TILO])$/);
-      if (!match) continue;
-      const corrected = match[1] + match[2] + { T: '1', I: '1', L: '1', O: '0' }[match[3]];
-      if ((frequency.get(corrected) || 0) >= 2 && scheduleTags.has(corrected) && !scheduleTags.has(tag)) aliases.set(tag, corrected);
+      const corrected = match
+        ? match[1] + match[2] + { T: '1', I: '1', L: '1', O: '0' }[match[3]]
+        : tag.replace(/^([A-Z]+-)O(?=\d)/, (_, prefix) => prefix + '0');
+      if (corrected !== tag && (frequency.get(corrected) || 0) >= 2 && scheduleTags.has(corrected) && !scheduleTags.has(tag)) aliases.set(tag, corrected);
     }
     return aliases;
   }

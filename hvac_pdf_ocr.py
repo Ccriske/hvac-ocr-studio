@@ -642,7 +642,10 @@ def process_pdf_lossless(
             ov_bytes, ctm, txt, tb_lines, warning = ocr_map[idx]
             if ov_bytes:
                 ov_page = pypdf.PdfReader(io.BytesIO(ov_bytes)).pages[0]
-                writer.pages[idx].merge_transformed_page(ov_page, ctm)
+                output_page = writer.pages[idx]
+                output_page.merge_transformed_page(ov_page, ctm)
+                # Merging expands the original content streams. Store them compressed again.
+                output_page.compress_content_streams()
             tb_lines = list(dict.fromkeys(tb_lines + native_title_blocks[idx]))
             native = existing_texts[idx]
             if native and not all(line in txt for line in native.splitlines()):

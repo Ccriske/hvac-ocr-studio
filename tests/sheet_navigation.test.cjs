@@ -42,6 +42,6 @@ test('requires schedule corroboration for an isolated OCR lookalike', () => {
     { tags: ['AHU-01', 'AHU-1'], categories: ['schedule'] },
     { tags: ['AHU-01', 'RTU-01'], categories: ['floorplan'] },
     { tags: ['AHU-0T', 'RTU-0T', 'RTU-01'], categories: ['unclassified'] }
-  ]);
-  assert.deepEqual([...aliases], [['AHU-0T', 'AHU-01']]);
+  ], [[], [], ['AHU-O1', 'RTU-O1']]);
+  assert.deepEqual([...aliases], [['AHU-0T', 'AHU-01'], ['AHU-O1', 'AHU-01']]);
 });

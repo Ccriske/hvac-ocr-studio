@@ -25,7 +25,7 @@ Title-block OCR checks all four page edges on portrait and landscape sheets at 0
 
 ## Data handling
 
-The browser processes PDFs in memory. The desktop app uses a local server and temporary files on the same machine. Both interfaces load browser libraries from public CDNs. Project PDFs stay on the user's machine.
+The browser processes PDFs in memory. The desktop app uses a local server and temporary files on the same machine. It recompresses page content after adding the searchable layer. Both interfaces load browser libraries from public CDNs. Project PDFs stay on the user's machine.
 
 ## Build and verify
 
