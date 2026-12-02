@@ -55,7 +55,17 @@ AIRFLOW_CAPACITY_RE = re.compile(
     re.IGNORECASE,
 )
 CSI_DIV23_RE = re.compile(r"\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b", re.IGNORECASE)
-SHEET_NUMBER_RE = re.compile(r"\b([MH]-?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b", re.IGNORECASE)
+SHEET_ID = r"(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)[-–— ]?\d{1,4}(?:\.\d{1,3})?[A-Z]?"
+SHEET_NUMBER_RE = re.compile(rf"(?<!\w){SHEET_ID}(?![\w.]|[-–—]\d)", re.I)
+INDEX_HEADING_RE = re.compile(
+    r"^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?"
+    r"(?:DRAWING\s+(?:INDEX|LIST)|SHEET\s+(?:INDEX|LIST)(?:\s+SCHEDULE)?|"
+    r"(?:INDEX|LIST)\s+OF\s+(?:DRAWINGS|SHEETS))\b", re.I
+)
+INDEX_COLUMNS_RE = re.compile(r"^\s*(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#|ID)\s*[:|\-]?\s*(?:(?:SHEET|DRAWING)\s*)?(?:TITLE|NAME|DESCRIPTION)\s*$", re.I)
+INDEX_ROW_RE = re.compile(rf"^({SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$", re.I)
+SHEET_REFERENCE_RE = re.compile(r"\b(?:SEE|REFER TO|CONTINUED ON|SHOWN ON|PER\s+(?:SHEET|DRAWING))\b", re.I)
+DIV23_SECTION_RE = re.compile(r"^\s*SECTION\s+23\s?\d{2}\s?\d{2}\b", re.I)
 
 # Serialize pypdfium2 renders safely (PDFium itself is not guaranteed thread-safe across threads)
 _PDFIUM_LOCK = threading.Lock()
@@ -76,6 +86,9 @@ class PageResult:
     schedule_lines: List[str] = field(default_factory=list)
     text: str = ""
     ocr_warning: str = ""
+    classification_source: str = "unclassified"
+    index_page: Optional[int] = None
+    page_label: str = ""
 
 
 def sanitize_ascii(text: str) -> str:
@@ -86,71 +99,158 @@ def extract_entities(text: str) -> Tuple[List[str], List[str], List[str], List[s
     tags = sorted({m.group(0).upper() for m in EQUIPMENT_TAG_RE.finditer(text)})
     caps = sorted({" ".join(m.group(0).upper().split()) for m in AIRFLOW_CAPACITY_RE.finditer(text)})
     csi = sorted({" ".join(m.group(1).split()) for m in CSI_DIV23_RE.finditer(text)})
-    sheets = sorted({m.group(1).upper() for m in SHEET_NUMBER_RE.finditer(text)})
+    sheets = sorted({m.group(0).upper() for m in SHEET_NUMBER_RE.finditer(text)})
     return sheets, tags, caps, csi
 
 
-def classify_page(
-    text: str,
-    sheets: List[str],
-    width_pt: float,
-    height_pt: float,
-    title_block_lines: List[str],
-    largest_lines: List[str],
-) -> Tuple[List[str], bool, str, List[str]]:
-    upper = text.upper()
-    is_landscape = width_pt > height_pt
-    cats = []
+def sheet_key(number: str) -> str:
+    return re.sub(r"[-–—\s]", "", number.upper())
 
-    is_floorplan = bool(
-        re.search(r"\b(FLOOR\s*PLAN|HVAC\s*PLAN|MECHANICAL\s*PLAN|DUCTWORK\s*PLAN|PIPING\s*PLAN|ROOF\s*PLAN)\b", upper)
-        or any(re.match(r"^M-?1\d{2}", s) for s in sheets)
-    )
-    is_control = bool(
-        re.search(r"\b(CONTROL\s*DIAGRAM|CONTROLS\s*DIAGRAM|DDC\s*DIAGRAM|BAS\s*DIAGRAM|POINTS\s*LIST|WIRING\s*DIAGRAM)\b", upper)
-        or any(re.match(r"^M-?[78]\d{2}", s) for s in sheets)
-    )
-    is_soo = bool(
-        re.search(r"\b(SEQUENCE\s+OF\s+OPERATIONS?|SEQUENCES\s+OF\s+OPERATION|CONTROL\s+SEQUENCE|23\s?09\s?93)\b", upper)
-    )
-    is_diagram = bool(
-        is_control
-        or re.search(r"\b(FLOW\s*DIAGRAM|SCHEMATIC|RISER\s*DIAGRAM|AIRFLOW\s*DIAGRAM|HYDRONIC\s*DIAGRAM|DIAGRAM)\b", upper)
-        or any(re.match(r"^M-?5\d{2}", s) for s in sheets)
-    )
-    is_schedule = bool(
-        re.search(r"\b(EQUIPMENT\s*SCHEDULE|AHU\s*SCHEDULE|RTU\s*SCHEDULE|VAV\s*SCHEDULE|FAN\s*SCHEDULE|MECHANICAL\s*SCHEDULES?)\b", upper)
-        or any(re.match(r"^M-?6\d{2}", s) for s in sheets)
-    )
-    is_spec = bool(re.search(r"\b(PART\s+1\s*[-–]\s*GENERAL|SECTION\s+23\s?\d{2}\s?\d{2})\b", upper))
 
-    if is_floorplan:
-        cats.append("floorplan")
-    if is_control:
-        cats.append("control_diagram")
-    if is_soo:
-        cats.append("sequence_of_ops")
-    if is_diagram and not is_control:
-        cats.append("diagram")
-    if is_schedule:
-        cats.append("schedule")
-    if is_spec and not is_soo:
-        cats.append("spec")
-    if not cats:
-        cats.append("floorplan" if is_landscape else "spec")
+def text_lines(text: str) -> List[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
-    sched_lines = [
-        ln.strip()
-        for ln in text.splitlines()
-        if ln.strip() and re.search(r"\b(SCHEDULE|CFM|GPM|TONS?|MBH|ESP|HP|AHU-\d|RTU-\d|VAV-\d|EF-\d)\b", ln, re.I)
-    ]
 
-    inferred_title = (
-        largest_lines[0]
-        if largest_lines
-        else (title_block_lines[0] if title_block_lines else (text.splitlines()[0][:72] if text.splitlines() else "Untitled Sheet"))
-    )
-    return cats, is_diagram, inferred_title[:80], sched_lines
+def read_sheet_index(text: str) -> dict[str, tuple[str, str]]:
+    lines = text_lines(text)
+    if not any(INDEX_HEADING_RE.search(line) or INDEX_COLUMNS_RE.search(line) for line in lines[:18]):
+        return {}
+    rows: dict[str, tuple[str, str]] = {}
+    for i, line in enumerate(lines):
+        row = INDEX_ROW_RE.match(line)
+        if not row:
+            continue
+        number, title = row.groups()
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        if not title and following and not INDEX_ROW_RE.match(following) and not INDEX_COLUMNS_RE.match(following):
+            title = following
+        if (3 <= len(title) <= 135 and re.search(r"[A-Z]{2}", title, re.I)
+                and not SHEET_REFERENCE_RE.search(title)):
+            rows.setdefault(sheet_key(number), (number.upper(), title))
+    return rows if len(rows) >= 2 else {}
+
+
+TITLE_CATEGORIES = [
+    ("sequence_of_ops", r"\b(?:SEQUENCES? OF OPERATIONS?|CONTROL SEQUENCE)\b"),
+    ("control_diagram", r"\b(?:(?:CONTROL[S]?|DDC|BAS|WIRING)\s+(?:DIAGRAMS?|SCHEMATICS?)|POINTS LIST)\b"),
+    ("schedule", r"\bSCHEDULES?\b"),
+    ("diagram", r"\b(?:DIAGRAMS?|SCHEMATICS?|RISERS?)\b"),
+    ("floorplan", r"\bPLANS?\b"),
+    ("detail", r"\bDETAILS?\b"),
+    ("general", r"\b(?:NOTES|LEGEND|SYMBOLS|ABBREVIATIONS|COVER)\b"),
+]
+
+
+def categories_for_title(title: str, number: str) -> List[str]:
+    if number and not re.match(r"^[MH]", number, re.I):
+        return []
+    if not number and not re.search(
+        r"\b(?:MECHANICAL|HVAC|DUCT\w*|PIPING|HYDRONIC|CONTROL\w*|DDC|BAS|AHU|RTU|VAV|EQUIPMENT|SEQUENCE)\b", title, re.I
+    ):
+        return []
+    # Specific control diagrams should not also land in the generic diagram group.
+    categories = [category for category, pattern in TITLE_CATEGORIES if re.search(pattern, title, re.I)]
+    if "control_diagram" in categories and "diagram" in categories:
+        categories.remove("diagram")
+    return categories
+
+
+def identify_sheet(lines: List[str], title_block: List[str], label: str, index: dict) -> str:
+    if SHEET_NUMBER_RE.fullmatch(label):
+        return label.upper()
+    edge_lines = lines[:7] + lines[-7:]
+    # Title-block text and standalone IDs are stronger evidence than drawing callouts.
+    for evidence, allow_title in ((title_block, True), (edge_lines, False), (edge_lines, True)):
+        candidates = {}
+        for line in evidence:
+            if len(line) > 135 or SHEET_REFERENCE_RE.search(line):
+                continue
+            line = re.sub(r"^\s*(?:SHEET|DRAWING)\s*(?:NO\.?|NUMBER|#)?\s*[:#]?\s+", "", line, flags=re.I)
+            numbers = list(SHEET_NUMBER_RE.finditer(line))
+            if len(numbers) != 1:
+                continue
+            match = numbers[0]
+            number = match.group().upper()
+            rest = (line[:match.start()] + " " + line[match.end():]).strip(" \t:|–—-").strip()
+            if not rest or (allow_title and (
+                sheet_key(number) in index and index[sheet_key(number)][1].casefold() in rest.casefold()
+                or categories_for_title(rest, number)
+            )):
+                candidates[sheet_key(number)] = number
+        if len(candidates) == 1:
+            return next(iter(candidates.values()))
+        if candidates:
+            return ""
+    return ""
+
+
+def classify_document(results: List[PageResult]) -> None:
+    index_pages = set()
+    index = {}
+    conflicts = set()
+    for result in results:
+        rows = read_sheet_index(result.text)
+        if rows:
+            index_pages.add(result.page_number)
+        for key, (number, title) in rows.items():
+            if key in index and index[key][1].casefold() != title.casefold():
+                conflicts.add(key)
+            index.setdefault(key, (number, title, result.page_number))
+    for key in conflicts:
+        index.pop(key, None)
+
+    numbers_by_title: dict[str, List[str]] = {}
+    for number, title, _page in index.values():
+        if len(title.split()) >= 3:
+            numbers_by_title.setdefault(" ".join(title.upper().split()), []).append(number)
+
+    for result in results:
+        lines = text_lines(result.text)
+        fallback_title = lines[0][:135] if lines else "Untitled Sheet"
+        if result.page_number in index_pages:
+            result.categories = ["sheet_index"]
+            result.inferred_title = "Drawing Index"
+            result.classification_source = "index_page"
+            result.sheet_numbers = []
+            continue
+
+        sheet = identify_sheet(lines, result.title_block_lines, result.page_label, index)
+        headings = list(dict.fromkeys(result.title_block_lines + (lines[:5] if not sheet or re.match(r"^[MH]", sheet) else [])))
+        headings = [line for line in headings if len(line) <= 135 and not SHEET_REFERENCE_RE.search(line)]
+        section = next((line for line in lines[:6] if DIV23_SECTION_RE.search(line)), "")
+        if not sheet and not section:
+            title_matches = {
+                number for line in headings
+                if len(numbers := numbers_by_title.get(" ".join(line.upper().split()), [])) == 1
+                for number in numbers
+            }
+            if len(title_matches) == 1:
+                sheet = title_matches.pop()
+        indexed = index.get(sheet_key(sheet))
+        if indexed:
+            sheet, title, index_page = indexed
+            result.inferred_title = title
+            result.categories = categories_for_title(title, sheet)
+            if not result.categories:
+                result.categories = next((cats for line in headings if (cats := categories_for_title(line, sheet))), [])
+            result.classification_source = "sheet_index"
+            result.index_page = index_page
+        elif section and not sheet:
+            result.inferred_title = next((line for line in lines[:6] if re.search(TITLE_CATEGORIES[0][1], line, re.I)), section)
+            result.categories = ["sequence_of_ops"] if re.search(TITLE_CATEGORIES[0][1], result.inferred_title, re.I) or re.search(r"23\s?09\s?93", section) else ["spec"]
+            result.classification_source = "section_heading"
+        else:
+            for line in headings:
+                cats = categories_for_title(line, sheet)
+                if cats:
+                    result.inferred_title = line
+                    result.categories = cats
+                    result.classification_source = "page_heading"
+                    break
+        result.inferred_title = result.inferred_title or fallback_title
+        result.sheet_numbers = [sheet] if sheet else []
+        result.categories = result.categories or ["unclassified"]
+        result.is_any_diagram = any(cat in result.categories for cat in ("diagram", "control_diagram"))
 
 
 def build_invisible_text_overlay(
@@ -191,9 +291,9 @@ def ocr_page_lossless(
     pdf_path: str,
     page_index: int,
     cancel_event: Optional[threading.Event] = None,
-) -> Tuple[Optional[bytes], tuple, str, List[str], List[str], str]:
+) -> Tuple[Optional[bytes], tuple, str, List[str], str]:
     if cancel_event and cancel_event.is_set():
-        return None, (), "", [], [], ""
+        return None, (), "", [], ""
 
     with _PDFIUM_LOCK:
         with pdfium.PdfDocument(pdf_path) as doc:
@@ -219,7 +319,7 @@ def ocr_page_lossless(
 
     is_landscape = width_pt > height_pt
     if cancel_event and cancel_event.is_set():
-        return None, (), "", [], [], ""
+        return None, (), "", [], ""
 
     gray = ImageOps.autocontrast(ImageOps.grayscale(pil_img), cutoff=1)
     if is_landscape:
@@ -240,7 +340,7 @@ def ocr_page_lossless(
     except RuntimeError as exc:
         if str(exc) != "Tesseract process timeout":
             raise
-        return None, (), "", [], [], "OCR timed out on this page."
+        return None, (), "", [], "OCR timed out on this page."
 
     overlay_words: List[dict] = []
     grouped_lines: dict[Tuple[int, int, int], list] = {}
@@ -252,7 +352,7 @@ def ocr_page_lossless(
             continue
         left, top, w, h = data["left"][i], data["top"][i], data["width"][i], data["height"][i]
         key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
-        grouped_lines.setdefault(key, []).append((txt, left, top, h))
+        grouped_lines.setdefault(key, []).append((txt, left))
         overlay_words.append({
             "text": txt,
             "x_pt": left * sx,
@@ -262,17 +362,15 @@ def ocr_page_lossless(
             "rot": 0,
         })
 
-    line_texts_with_size: List[Tuple[float, str]] = []
+    line_texts: List[str] = []
     for items in grouped_lines.values():
         line_str = " ".join(it[0] for it in items)
-        avg_h_pt = (sum(it[3] for it in items) / max(1, len(items))) * sy
         min_x_norm = min(it[1] for it in items) / max(1, img_w)
-        line_texts_with_size.append((avg_h_pt, line_str))
+        line_texts.append(line_str)
         if is_landscape and min_x_norm >= 0.80:
             tb_lines.append(line_str)
 
-    full_text = "\n".join(ln for _, ln in line_texts_with_size)
-    largest_lines = [ln for sz, ln in sorted(line_texts_with_size, key=lambda x: -x[0]) if sz >= 14.0][:5]
+    full_text = "\n".join(line_texts)
 
     warning = ""
     # 90° clockwise rotation pass on right-edge vertical title block for landscape sheets
@@ -321,17 +419,20 @@ def ocr_page_lossless(
             warning = "Title block OCR timed out on this page."
 
     overlay_pdf = build_invisible_text_overlay(width_pt, height_pt, overlay_words) if overlay_words else None
-    return overlay_pdf, ctm, full_text, tb_lines, largest_lines, warning
+    return overlay_pdf, ctm, full_text, tb_lines, warning
 
 
 def add_engineering_bookmarks(writer: pypdf.PdfWriter, results: List[PageResult]) -> None:
     sections = [
+        ("Drawing Index", [r for r in results if "sheet_index" in r.categories]),
         ("Floor Plans", [r for r in results if "floorplan" in r.categories]),
         ("Schedules", [r for r in results if "schedule" in r.categories]),
         ("Control Diagrams", [r for r in results if "control_diagram" in r.categories]),
         ("Sequence of Operations", [r for r in results if "sequence_of_ops" in r.categories]),
         ("All Diagrams & Schematics", [r for r in results if r.is_any_diagram]),
         ("Specifications (Div 23)", [r for r in results if "spec" in r.categories]),
+        ("Details", [r for r in results if "detail" in r.categories]),
+        ("General Notes & Legends", [r for r in results if "general" in r.categories]),
     ]
 
     for heading, items in sections:
@@ -390,20 +491,34 @@ def process_pdf_lossless(
         progress_cb(4, f"Inspecting {total} page(s) for existing text...")
 
     existing_texts: List[str] = []
-    page_dims: List[Tuple[float, float]] = []
+    page_labels = reader.page_labels
+    native_title_blocks: List[List[str]] = []
     ocr_indices: List[int] = []
 
     for idx, page in enumerate(reader.pages):
         if cancel_event and cancel_event.is_set():
             raise RuntimeError("Cancelled by user.")
-        txt = (page.extract_text() or "").strip()
+        title_block = []
+        box = page.cropbox
+        w, h = float(box.width), float(box.height)
+        rotation = page.rotation % 360
+        visual_width, visual_height = (h, w) if rotation % 180 else (w, h)
+
+        def capture_title_block(text, cm, tm, _font, _size):
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            visual_x = (x - float(box.left), y - float(box.bottom),
+                        float(box.right) - x, float(box.top) - y)[rotation // 90]
+            if visual_width > visual_height and visual_x >= 0.78 * visual_width:
+                title_block.extend(text_lines(text))
+
+        txt = (page.extract_text(visitor_text=capture_title_block) or "").strip()
         existing_texts.append(txt)
-        w, h = float(page.mediabox.width), float(page.mediabox.height)
-        page_dims.append((h, w) if page.rotation % 180 else (w, h))
+        native_title_blocks.append(title_block)
         if not existing_text_only and len(txt) < 80:
             ocr_indices.append(idx)
 
-    ocr_map: dict[int, Tuple[Optional[bytes], tuple, str, List[str], List[str], str]] = {}
+    ocr_map: dict[int, Tuple[Optional[bytes], tuple, str, List[str], str]] = {}
 
     if ocr_indices:
         # ThreadPoolExecutor runs external C++ tesseract.exe processes in true parallel
@@ -449,10 +564,9 @@ def process_pdf_lossless(
     for idx in range(total):
         if cancel_event and cancel_event.is_set():
             raise RuntimeError("Cancelled by user.")
-        w, h = page_dims[idx]
         warning = ""
         if idx in ocr_map:
-            ov_bytes, ctm, txt, tb_lines, lg_lines, warning = ocr_map[idx]
+            ov_bytes, ctm, txt, tb_lines, warning = ocr_map[idx]
             if ov_bytes:
                 ov_page = pypdf.PdfReader(io.BytesIO(ov_bytes)).pages[0]
                 writer.pages[idx].merge_transformed_page(ov_page, ctm)
@@ -464,20 +578,18 @@ def process_pdf_lossless(
             txt = existing_texts[idx]
             if existing_text_only and not txt:
                 warning = "No existing text. Run OCR in Revu or HVAC OCR Studio."
-            tb_lines = []
-            lg_lines = [ln.strip() for ln in txt.splitlines()[:3] if ln.strip()]
+            tb_lines = native_title_blocks[idx]
             ocr_applied = False
 
-        sheets, tags, caps, csi = extract_entities(txt)
-        cats, is_diag, title, sched_lines = classify_page(txt, sheets, w, h, tb_lines, lg_lines)
+        _, tags, caps, csi = extract_entities(txt)
+        sched_lines = [line for line in text_lines(txt) if re.search(
+            r"\b(?:SCHEDULES?|CFM|GPM|TONS?|MBH|ESP|HP)\b", line, re.I
+        )]
         results.append(
             PageResult(
                 page_number=idx + 1,
                 ocr_applied=ocr_applied,
-                categories=cats,
-                is_any_diagram=is_diag,
-                inferred_title=title,
-                sheet_numbers=sheets,
+                page_label=page_labels[idx],
                 equipment_tags=tags,
                 capacities=caps,
                 csi_sections=csi,
@@ -488,6 +600,7 @@ def process_pdf_lossless(
             )
         )
 
+    classify_document(results)
     add_engineering_bookmarks(writer, results)
     if cancel_event and cancel_event.is_set():
         raise RuntimeError("Cancelled by user.")
