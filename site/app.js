@@ -38,7 +38,7 @@
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
-    'exportGroup', 'outputName', 'resultSummary', 'equipmentSummary', 'resultWarning', 'bidReviewHint',
+    'exportGroup', 'outputName', 'resultSummary', 'pointEstimate', 'pointRows', 'pointTotal', 'resultWarning', 'bidReviewHint',
     'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -1149,16 +1149,48 @@
     const warnings = [];
     if (review) warnings.push(`${formatCount(review, 'index entry needs', 'index entries need')} review. See the JSON report.`);
     if (blank) warnings.push(`No text detected on ${formatCount(blank, 'page')}.`);
-    el.equipmentSummary.textContent = output.takeoff.summary.length
-      ? 'Equipment on controls sources: ' + output.takeoff.summary.map(({ family, count }) => `${count} ${family}`).join(' · ')
-      : '';
-    el.equipmentSummary.hidden = !output.takeoff.summary.length;
+    renderPointEstimate();
     el.resultWarning.textContent = warnings.join(' ');
     el.resultWarning.hidden = !warnings.length;
     el.progressStrip.hidden = true;
     el.exportGroup.hidden = false;
     el.auxiliary.hidden = false;
     el.btnDownloadPdf.focus();
+  }
+
+  const POINTS_KEY = 'hvacStudio.pointsPerType';
+  function savedPoints() {
+    try { return JSON.parse(localStorage.getItem(POINTS_KEY)) || {}; } catch { return {}; }
+  }
+
+  function currentEstimate() {
+    return HvacControlsTakeoff.pointEstimate(state.takeoff?.summary || [], savedPoints());
+  }
+
+  function renderPointEstimate() {
+    const { lines, total } = currentEstimate();
+    el.pointEstimate.hidden = !lines.length;
+    el.pointRows.replaceChildren();
+    el.pointTotal.textContent = total;
+    for (const { family, count, each, points } of lines) {
+      const row = el.pointRows.insertRow();
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'number', min: 0, step: 1, value: each, inputMode: 'numeric' });
+      input.setAttribute('aria-label', 'Points per ' + family);
+      row.insertCell().textContent = family;
+      row.insertCell().textContent = count;
+      row.insertCell().append(input);
+      const result = row.insertCell();
+      result.textContent = points;
+      input.addEventListener('change', () => {
+        const saved = savedPoints();
+        saved[family] = Math.max(0, Math.round(Number(input.value) || 0));
+        input.value = saved[family];
+        try { localStorage.setItem(POINTS_KEY, JSON.stringify(saved)); } catch {}
+        result.textContent = count * saved[family];
+        el.pointTotal.textContent = currentEstimate().total;
+      });
+    }
   }
 
   function showChooser() {
@@ -1464,7 +1496,7 @@
       source_file: state.fileName,
       specifications_file: state.specificationsFile,
       source_documents: state.sources,
-      equipment_summary: state.takeoff?.summary || [],
+      point_estimate: currentEstimate(),
       possible_discrepancies: state.specifications?.differences || [],
       unlocated_spec_requirements: state.specifications?.unlocated || [],
       total_pages: state.results.length,
@@ -1482,7 +1514,10 @@
 
   el.btnDownloadTakeoff.addEventListener('click', () => {
     if (!state.takeoff) return;
-    const content = [state.takeoff.headers, ...state.takeoff.rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const each = new Map(currentEstimate().lines.map((line) => [line.family, line.each]));
+    const headers = state.takeoff.headers.toSpliced(2, 0, 'Points each');
+    const rows = state.takeoff.rows.map((row) => row.toSpliced(2, 0, each.get(row[1]) ?? 0));
+    const content = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
     triggerDownload(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_controls_takeoff.csv`);
   });
 
