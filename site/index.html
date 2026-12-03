@@ -11,7 +11,9 @@
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script defer src="./sheet-navigation.js"></script>
   <script defer src="./bid-review.js"></script>
+  <script defer src="./spec-review.js"></script>
   <script defer src="./controls-takeoff.js"></script>
+  <script defer src="./quantity-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -25,17 +27,25 @@
   <main class="shell">
     <div class="intro">
       <h1>Prepare BAS bid documents for Bluebeam</h1>
-      <p>Find mechanical sheets, controls takeoff sources, and scope notes in your PDF.</p>
+      <p>Find controls scope in plans and specifications, then review it in Bluebeam.</p>
     </div>
 
     <div class="card">
       <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
-      <section id="choosePane" aria-label="Choose a plan PDF">
+      <input id="specInput" type="file" accept="application/pdf,.pdf" hidden>
+      <section id="choosePane" aria-label="Choose bid documents">
         <div id="dropZone" class="drop-zone">
-          <button id="btnChoose" class="primary" type="button">Choose PDF</button>
+          <button id="btnChoose" class="secondary" type="button">Choose plans or spec PDF</button>
           <p>or drop a PDF here</p>
         </div>
-        <p class="privacy">Your PDF stays on this device.</p>
+        <p id="selectedPdf" class="filename" aria-live="polite" hidden></p>
+        <div class="actions">
+          <button id="btnChooseSpecs" class="secondary" type="button">Add specifications PDF</button>
+          <button id="btnRemoveSpecs" class="text-button" type="button" hidden>Remove specifications</button>
+        </div>
+        <p id="selectedSpecs" class="filename" aria-live="polite" hidden></p>
+        <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Prepare PDF</button></div>
+        <p class="privacy">Your PDFs stay on this device.</p>
       </section>
 
       <section id="progressStrip" aria-labelledby="progressHeading" hidden>
@@ -64,11 +74,13 @@
         <p id="outputName" class="filename"></p>
         <div class="actions">
           <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
+          <button id="btnDownloadQuantities" class="secondary" type="button" hidden>Download quantity CSV</button>
           <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
+        <p id="quantityHint" class="handoff" hidden>Open <strong>Controls Quantity Takeoff</strong> to verify each count against the blue highlights.</p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Choose another PDF</button>
           <details class="reports">

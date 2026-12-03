@@ -6,9 +6,12 @@
   const sectionNumber = /\bSECTION\s+(23\s*\d{2}\s*\d{2}(?:\.\d{2})?)\b/i;
   const controls = /\b(?:BAS|BMS|DDC|EMCS|UMCS|BACNET|BUILDING (?:AUTOMATION|CONTROLS?|MANAGEMENT) SYSTEMS?|DIRECT DIGITAL CONTROLS?|(?:HVAC|MECHANICAL|TEMPERATURE|DDC|BAS) CONTROLS?|CONTROLS? (?:CONTRACTOR|SYSTEM|PANEL|WIR(?:E|ES|ING)|CABL(?:E|ES|ING)|POWER)|CONTROLS? (?:SCOPE|VENDOR|SUBCONTRACTOR)|EMCOR)\b/i;
   const action = /\b(?:SHALL|MUST|PROVIDE|FURNISH(?:ED)?|INSTALL(?:ED)?|SUPPL(?:Y|IED)|INCLUD(?:E|ED|ES)|REQUIR(?:E|ED|ES)|PERMIT(?:TED)?|ALLOW(?:ED)?|ACCEPTABLE|COORDINATE|VERIFY|CONNECT|INTEGRAT(?:E|ED|ION)|RESPONSIB(?:LE|ILITY)|REMOVE|DEMOLISH|REPLAC(?:E|ED)|REUS(?:E|ED)|BY (?:THE )?(?:OTHERS|OWNER|OEM|DIVISION|[\w -]{0,35}(?:CONTRACTOR|VENDOR)))\b/i;
+  const specReference = /\b(?:DIV(?:ISION)?\.?\s*[-:]?\s*(?:23|25|26|27|28)|(?:SPEC(?:IFICATION)?\s+)?SECTION\s+(?:23|25|26|27|28)\s*\d{2}\s*\d{2}(?:\.\d{2,4})?)\b/i;
+  const specAction = /\b(?:SEE|REFER TO|PER|IN ACCORDANCE WITH|AS SPECIFIED|COMPLY WITH|BY|UNDER|COORDINATE WITH)\b/i;
   const topics = [
     { title: 'Scope & trade responsibilities', label: 'Responsibility',
       pattern: /\b(?:[A-Z]+(?:[\s-]+[A-Z]+){0,3}\s+CONTRACTOR(?:'S)?\s+(?:IS\s+)?RESPONSIB(?:LE|ILITY)|RESPONSIB(?:LE|ILITY)|BY\s+(?:THE\s+)?(?:OTHERS|OWNER|OEM|(?:(?:[A-Z]+[\s-]+){0,4})(?:CONTRACTOR|VENDOR))|(?:BY|UNDER)\s+DIVISION\s+\d{2}|(?:OWNER|VENDOR|FACTORY)[-\s]+(?:FURNISHED|SUPPLIED|INSTALLED)|(?:FURNISHED|SUPPLIED|INSTALLED)\s+BY|EXCLUD(?:E|ED|ES)|NIC|NOT\s+IN\s+CONTRACT|(?:DEMOLISH|REMOVE|REUSE|REPLACE)\s+(?:ALL\s+)?EXISTING\s+(?:(?:BUILDING|HVAC)\s+)?(?:CONTROLS|BAS|DDC|BMS))\b/i },
+    { title: 'Specification references', label: 'Specification', pattern: specReference },
     { title: 'Conduit & wiring', label: 'Conduit',
       pattern: /\b(?:EMT\s+CONDUITS?|RACEWAYS?|CONDUITS?|CONTROL\s+POWER|(?:CONTROL|LOW[\s-]+VOLTAGE|POWER|COMMUNICATIONS?)\s+(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING))|PLENUM[\s-]+RATED|JUNCTION\s+BOX(?:ES)?)\b/i },
     { title: 'Integration & interfaces', label: 'Integration',
@@ -91,9 +94,13 @@
       const joined = [lines[i], ...continuation].join(' ');
       for (const { title, label, pattern } of topics) {
         const match = joined.match(pattern);
-        if (!match || !action.test(joined)) continue;
+        if (!match) continue;
+        const spec = label === 'Specification';
         const own = joined.match(controls);
-        if (!own && !mechanical) continue;
+        const mechanicalSpec = spec && /^(?:23|25)$/.test(match[0].match(/\d{2}/)?.[0]);
+        if (spec ? !specAction.test(joined) && !(mechanicalSpec && own && action.test(joined)) : !action.test(joined)) continue;
+        if (!own && !mechanical && !mechanicalSpec) continue;
+        if (spec && !own && !mechanicalSpec && /\b(?:LIGHTING|RECEPTACLES?|FIRE ALARM)\b/i.test(joined)) continue;
         if (match.index >= lines[i].length && (!own || own.index >= lines[i].length)) continue;
         if (!own && label === 'Conduit' && /\b(?:FIRE ALARM|LIGHTING|RECEPTACLES?|UTILIT(?:Y|IES))\b/i.test(joined)) continue;
         if (!own && label === 'Responsibility' && /^NIC$/i.test(match[0])) continue;

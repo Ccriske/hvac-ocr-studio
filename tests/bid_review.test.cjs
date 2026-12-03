@@ -49,3 +49,15 @@ test('excludes general electrical evidence while retaining explicit BAS drawings
   const report = HvacControlsTakeoff.buildTakeoff([electrical, bas]);
   assert.deepEqual(report.references.map((ref) => ref.pageNumber), [2]);
 });
+
+test('flags controls-related division and section references without collecting unrelated electrical notes', () => {
+  const notes = scanBidNotes([
+    'Refer to Div. 23 for mechanical requirements.',
+    'See Division 25 for BAS integration.',
+    'Coordinate with Section 230923.13.',
+    'Install BAS control wiring per DIV 26.',
+    'See Division 26 for lighting.'
+  ].join('\n'), false);
+  assert.deepEqual(notes.filter((note) => note.title === 'Specification references').map((note) => note.phrase),
+    ['Div. 23', 'Division 25', 'Section 230923.13', 'DIV 26']);
+});
