@@ -13,6 +13,7 @@
   <script defer src="./bid-review.js"></script>
   <script defer src="./spec-review.js"></script>
   <script defer src="./controls-takeoff.js"></script>
+  <script defer src="./quantity-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -73,11 +74,13 @@
         <p id="outputName" class="filename"></p>
         <div class="actions">
           <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
+          <button id="btnDownloadQuantities" class="secondary" type="button" hidden>Download quantity CSV</button>
           <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
+        <p id="quantityHint" class="handoff" hidden>Open <strong>Controls Quantity Takeoff</strong> to verify each count against the blue highlights.</p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Choose another PDF</button>
           <details class="reports">

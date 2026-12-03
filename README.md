@@ -26,7 +26,13 @@ The comparison checks explicit requirements for BAS wiring in conduit, BAS netwo
 
 In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
 
-**Bid Review** links to trade responsibility, conduit and wiring, integration, and closeout notes. It scans the full PDF, including electrical notes with controls context, and highlights the matching phrase when it can locate it accurately. It also groups possible tag variants, existing or demolition scope, and missing exact schedule matches. The takeoff CSV carries the equipment review notes, and the JSON report carries excerpts from the document-wide scan. Confirm the full requirement and scope on the source sheet.
+**Bid Review** links to trade responsibility, specification references, conduit and wiring, integration, and closeout notes. It recognizes forms such as “Div. 23,” “Division 25,” and “Section 23 09 23,” plus relevant references to Divisions 26, 27, and 28. It scans the full PDF, including electrical notes with controls context, and highlights the matching phrase when it can locate it accurately. It also groups possible tag variants, existing or demolition scope, and missing exact schedule matches. The takeoff CSV carries the equipment review notes, and the JSON report carries excerpts from the document-wide scan. Confirm the full requirement and scope on the source sheet.
+
+### Verify schematic quantities
+
+In Bluebeam, open **Controls Quantity Takeoff**, expand a schematic sheet, and select an equipment or device type. Each blue highlight marks one tag counted on that sheet. **Download quantity CSV** lists the same tags and counts and leaves **Verified quantity** blank for the estimator.
+
+The first pass counts recognizable equipment and device tags once per sheet, including explicit shorthand such as `AHU-01 & -02`. It flags tags seen on multiple sheets and leaves typical multipliers and unlabeled symbols for manual takeoff. If schematic and points-list regions cannot be separated, it limits the count to explicit schematic heading tags and flags the sheet for review. Sheet counts are intended for verification before they are used as bid quantities.
 
 Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
 
