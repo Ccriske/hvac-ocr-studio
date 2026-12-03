@@ -27,7 +27,6 @@
   const boilerplate = /\b(?:REFER TO|SEE (?:THE |OTHER )?SHEETS?|GENERAL NOTES SHEETS?|SHOWN ON|PROVIDE A|SHALL)\b/i;
   const controlsSpec = /^SECTION\s+23\s?09\s?\d{2}(?:\.\d{2})?\b/i;
   const equipmentKinds = ['schedule', 'schematic', 'sequence', 'points'];
-  const highlightKinds = ['schedule', 'schematic', 'points'];
   const scheduledEquipment = /^(?:AHU|RTU|VAV|FPVAV|FCU|EF|SF|RF|CH|CT|WP|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FTR|CUH|HWP|HWB|WRH|B|P)-/;
   const reviewTitles = {
     tag: 'Check tag variants',
@@ -62,15 +61,19 @@
     const { title, lines } = headings;
     const matchLine = (regex, reject = () => false) => lines.find((line) => regex.test(line) && !boilerplate.test(line) && !reject(line));
     const evidence = [];
-    const onThisSheet = (kind, heading) => {
-      if (heading) evidence.push({ kind, heading });
+    const onThisSheet = (kind, heading, body = heading) => {
+      if (heading) evidence.push({ kind, heading, anchorHeading: body || heading });
     };
-    onThisSheet('schematic', schematic.test(title) ? title : matchLine(fieldHeading.schematic));
-    onThisSheet('sequence', sequence.test(title) ? title : matchLine(fieldHeading.sequence));
+    const schematicHeading = matchLine(fieldHeading.schematic);
+    const sequenceHeading = matchLine(fieldHeading.sequence);
+    onThisSheet('schematic', schematic.test(title) ? title : schematicHeading, schematicHeading);
+    onThisSheet('sequence', sequence.test(title) ? title : sequenceHeading, sequenceHeading);
     const instructions = /\b(?:POINTS? (?:LISTS?|SCHEDULES?) INSTRUCTIONS?)\b/i;
-    onThisSheet('points', points.test(title) && !instructions.test(title) ? title : matchLine(fieldHeading.points, (line) => instructions.test(line)));
+    const pointsHeading = matchLine(fieldHeading.points, (line) => instructions.test(line));
+    onThisSheet('points', points.test(title) && !instructions.test(title) ? title : pointsHeading, pointsHeading);
     if (result.categories.includes('schedule') && !points.test(title) && (!evidence.length || /\bEQUIPMENT SCHEDULES?\b/i.test(title))) {
-      onThisSheet('schedule', title || 'Equipment schedules');
+      onThisSheet('schedule', title || 'Equipment schedules',
+        matchLine(/^(?:[\W_]{0,4})(?:(?:[\w&/-]+ +){0,8})SCHEDULES?\s*[:.]?$/i));
     }
     const controlsNotes = /\b(?:MECHANICAL CONTROLS?|BAS|DDC|AUTOMATION)\b/i.test(title) && /\b(?:LEGEND|NOTES|ABBREVIATIONS)\b/i.test(title);
     onThisSheet('notes', controlsNotes ? title : matchLine(instructions));
@@ -97,10 +100,13 @@
       if (result.categories.includes('sheet_index')) continue;
       const headings = sourceHeadings(result);
       const typical = typicalEvidence(headings);
-      const evidence = pageEvidence(result, headings, typical);
+      const evidence = pageEvidence(result, headings, typical).filter(({ kind, heading }) =>
+        result.mechanical !== false || kind === 'specification' ||
+        root.HvacBidReview.hasControlsContext(heading + ' ' + headings.title));
       const page = pageReference(result);
       for (const item of evidence) references.push({ ...item, page, pageNumber: result.pageNumber });
       for (const { family, kind } of typical) {
+        if (!evidence.some((item) => item.kind === kind)) continue;
         if (!typicalByFamily.has(family)) typicalByFamily.set(family, []);
         typicalByFamily.get(family).push({ kind, page, pageNumber: result.pageNumber });
       }
@@ -121,7 +127,6 @@
     }
 
     const rows = [];
-    const highlightTags = new Map();
     const addReview = (kind, tag, refs) => {
       if (!reviewByKind.has(kind)) reviewByKind.set(kind, new Map());
       const pages = reviewByKind.get(kind);
@@ -168,12 +173,6 @@
         addReview('schedule', tag, [source]);
       }
       rows.push([tag, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
-
-      for (const ref of evidence) {
-        if (!ref.kinds.some((kind) => highlightKinds.includes(kind))) continue;
-        if (!highlightTags.has(ref.pageNumber)) highlightTags.set(ref.pageNumber, new Set());
-        highlightTags.get(ref.pageNumber).add(tag);
-      }
     }
 
     const reviewGroups = Object.entries(reviewTitles).flatMap(([kind, title]) => {
@@ -183,7 +182,7 @@
         .map((item) => ({ ...item, tags: [...item.tags] }));
       return [{ title, items }];
     });
-    return { references, rows, headers: estimateHeaders, highlightTags, reviewGroups };
+    return { references, rows, headers: estimateHeaders, reviewGroups };
   }
 
   function csvCell(value) {
