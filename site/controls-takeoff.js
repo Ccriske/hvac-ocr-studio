@@ -97,10 +97,13 @@
       if (result.categories.includes('sheet_index')) continue;
       const headings = sourceHeadings(result);
       const typical = typicalEvidence(headings);
-      const evidence = pageEvidence(result, headings, typical);
+      const evidence = pageEvidence(result, headings, typical).filter(({ kind, heading }) =>
+        result.mechanical !== false || kind === 'specification' ||
+        root.HvacBidReview.hasControlsContext(heading + ' ' + headings.title));
       const page = pageReference(result);
       for (const item of evidence) references.push({ ...item, page, pageNumber: result.pageNumber });
       for (const { family, kind } of typical) {
+        if (!evidence.some((item) => item.kind === kind)) continue;
         if (!typicalByFamily.has(family)) typicalByFamily.set(family, []);
         typicalByFamily.get(family).push({ kind, page, pageNumber: result.pageNumber });
       }

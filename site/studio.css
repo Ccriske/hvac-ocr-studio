@@ -1,20 +1,23 @@
 :root {
   color-scheme: light;
   font: 16px/1.55 system-ui, sans-serif;
-  color: #17243a;
-  background: #f4f7fb;
-  --ink: #17243a;
-  --muted: #4f6077;
-  --line: #d4dce8;
-  --blue: #2051ba;
-  --blue-dark: #183f95;
+  --ink: #17343a;
+  --muted: #425e64;
+  --line: #cadcde;
+  --teal: #007385;
+  --teal-dark: #005565;
+  --wash: #f2f7f7;
+  color: var(--ink);
+  background: var(--wash);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 [hidden] { display: none !important; }
 .shell { width: min(100% - 2rem, 43rem); margin-inline: auto; }
-.site-header { background: #fff; border-bottom: 1px solid var(--line); }
-.brand { font-weight: 680; padding-block: 1.05rem; }
+.site-header { background: #fff; border-top: 4px solid var(--teal); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: .9rem; font-weight: 680; padding-block: .9rem; }
+.brand img { display: block; width: 7.5rem; height: auto; }
+.brand span { border-left: 1px solid var(--line); padding-left: .9rem; }
 main { padding-block: clamp(2rem, 7vw, 4.2rem) 3rem; }
 .intro { margin-bottom: 1.8rem; }
 h1, h2, p { margin: 0; }
@@ -24,43 +27,43 @@ h2 { font-size: clamp(1.3rem, 4vw, 1.7rem); line-height: 1.25; }
 .card {
   background: #fff; border: 1px solid var(--line); border-radius: .9rem;
   padding: clamp(1rem, 4vw, 1.75rem);
-  box-shadow: 0 .35rem 1.15rem #182c4c09;
+  box-shadow: 0 .35rem 1.15rem #17343a0b;
 }
 .drop-zone {
   min-height: 11rem; display: grid; place-content: center; justify-items: center;
-  gap: .6rem; border: 2px dashed #a7b7cf; border-radius: .55rem; background: #f5f8ff;
+  gap: .6rem; border: 2px dashed #92b4b9; border-radius: .55rem; background: #f6fafa;
 }
 .drop-zone p, .privacy, .filename, .handoff { color: var(--muted); }
-.drop-zone.drop-active { background: #e8f0ff; border-color: var(--blue); }
+.drop-zone.drop-active { background: #e5f3f4; border-color: var(--teal); }
 .privacy { font-size: .875rem; text-align: center; margin-top: .85rem; }
 button { font: inherit; cursor: pointer; }
 .primary, .secondary {
   padding: .66rem 1rem; min-height: 44px; border: 1px solid transparent;
   border-radius: .47rem; font-weight: 650;
 }
-.primary { background: var(--blue); color: white; }
-.primary:hover { background: var(--blue-dark); }
+.primary { background: var(--teal); color: white; }
+.primary:hover { background: var(--teal-dark); }
 .secondary { background: white; border-color: var(--line); color: var(--ink); }
-.secondary:hover { background: #f4f7fb; }
+.secondary:hover { background: var(--wash); }
 button:disabled { opacity: .6; cursor: default; }
-:focus-visible { outline: 3px solid #1948ad; outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
 .filename { margin-top: .3rem; overflow-wrap: anywhere; }
 .progress-meta { display: flex; justify-content: space-between; gap: .75rem; margin-top: 1.3rem; }
 #progressMeta { flex: none; font-variant-numeric: tabular-nums; }
-progress { display: block; inline-size: 100%; block-size: .75rem; accent-color: var(--blue); margin: .4rem 0 1.2rem; }
+progress { display: block; inline-size: 100%; block-size: .75rem; accent-color: var(--teal); margin: .4rem 0 1.2rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.15rem; }
 .metrics { font-weight: 600; margin-top: 1.2rem; }
 .handoff, .warning, .error, .notice { margin-top: .7rem; }
 .warning, .error, .notice:not(:empty) { padding: .65rem .8rem; border-radius: .4rem; }
 .warning { background: #fff4d6; color: #633e00; }
 .error { background: #fcebea; color: #831a27; }
-.notice:not(:empty) { background: #eef3fa; color: var(--muted); }
+.notice:not(:empty) { background: var(--wash); color: var(--muted); }
 .notice:empty { margin: 0; }
-kbd { font: 600 .88em system-ui, sans-serif; padding: .1em .3em; background: #f0f3f8; border-radius: .2em; }
+kbd { font: 600 .88em system-ui, sans-serif; padding: .1em .3em; background: var(--wash); border-radius: .2em; }
 details summary { cursor: pointer; font-weight: 620; }
 .auxiliary { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: .65rem 1.5rem; margin-top: .85rem; }
 .auxiliary summary, .text-button { min-height: 44px; padding: .55rem .2rem; }
-.text-button { color: var(--blue-dark); background: none; border: 0; text-decoration: underline; text-underline-offset: .17em; }
+.text-button { color: var(--teal-dark); background: none; border: 0; text-decoration: underline; text-underline-offset: .17em; }
 @media (max-width: 440px) {
   .actions button { width: 100%; }
 }

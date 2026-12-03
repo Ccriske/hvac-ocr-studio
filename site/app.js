@@ -8,10 +8,11 @@
 
   // Regex extractors
   const { EQUIPMENT_TAG_RE, buildTakeoff, csvCell } = HvacControlsTakeoff;
+  const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
   const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
   const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b/gi;
   const CSI_DIV23_RE = /\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b/gi;
-  const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDE]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
+  const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDESXFG]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
   const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
   const INDEX_ROW_RE = new RegExp(String.raw`^(${SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$`, 'i');
   const INDEX_HEADING_RE = /^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?(?:DRAWING\s+(?:INDEX|LIST)|SHEET\s+(?:INDEX|LIST)(?:\s+SCHEDULE)?|(?:INDEX|LIST)\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
@@ -512,6 +513,37 @@
     return { rows, candidates, titleNear: () => vicinity.filter((text) => !/^(?:\d+|SHEET|ID)$/i.test(text)) };
   }
 
+  function addBidNoteHighlights(refs, notes, items, styles, viewport, measure) {
+    if (!notes.length) return;
+    let text = '';
+    const runs = [];
+    for (const item of items) {
+      if (!item.str?.trim()) continue;
+      const start = text.length;
+      text += item.str + ' ';
+      runs.push({ item, start, end: text.length - 1 });
+    }
+    const pattern = (value) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    for (const note of notes) {
+      const phrase = new RegExp('\\b' + pattern(note.phrase) + '\\b', 'gi');
+      const context = text.match(new RegExp(pattern(note.excerpt), 'i'));
+      const hits = context ? [...context[0].matchAll(phrase)] : [...text.matchAll(phrase)];
+      if (hits.length !== 1) continue;
+      const start = (context?.index || 0) + hits[0].index;
+      const end = start + hits[0][0].length;
+      for (const run of runs) {
+        if (run.start >= end) break;
+        if (run.end <= start) continue;
+        const from = Math.max(start, run.start) - run.start;
+        const length = Math.min(end, run.end) - run.start - from;
+        const part = textGeometry(run.item, styles, viewport, measure)?.part(from, length);
+        if (!part) continue;
+        const key = 'bid note ' + note.label + ' ' + run.start + ' ' + from;
+        refs.set(key, { ...part, bidNote: note });
+      }
+    }
+  }
+
   async function finishPdfNavigation(bytes, results, signal) {
     updateProgress(94, 'Matching the drawing index and sheet IDs...');
     const { PDFDocument, PDFHexString, PDFName, moveTo, lineTo, closePath, fill, setFillingRgbColor,
@@ -542,6 +574,9 @@
       const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
       for (let i = 0; i < results.length; i++) {
         const result = results[i];
+        result.mechanicalSection = mechanicalSection(result);
+        result.mechanical = isMechanical(result, result.mechanicalSection);
+        result.bidNotes = result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical);
         const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
@@ -560,10 +595,11 @@
         if (sheet && field) refs.set(sheet, { ...field, priority: 100 });
         const tags = takeoff.highlightTags.get(result.pageNumber) || new Set();
         const addSheetByText = sheet && !field && !spatialSet;
-        if (tags.size || addSheetByText) {
+        if (tags.size || addSheetByText || result.bidNotes.length) {
           const previewPage = await preview.getPage(result.pageNumber);
           const viewport = previewPage.getViewport({ scale: 1 });
           const { items, styles } = await previewPage.getTextContent();
+          addBidNoteHighlights(refs, result.bidNotes, items, styles, viewport, measure);
           for (const item of items) {
             if (!item.str) continue;
             const hits = [...item.str.matchAll(EQUIPMENT_TAG_RE), ...item.str.matchAll(EQUIPMENT_LOOKALIKE_RE)]
@@ -602,7 +638,7 @@
         }
         indexLinks += [...existingNames].filter((name) => name.startsWith('HVAC OCR Studio index ')).length;
         const annotations = existingAnnotations || ctx.obj([]);
-        for (const [key, { quad, rect }] of refs) {
+        for (const [key, { quad, rect, bidNote }] of refs) {
           const annotationName = `HVAC OCR Studio p${result.pageNumber} ${key}`;
           if (existingNames.has(annotationName)) continue;
           const [left, bottom, right, top] = rect;
@@ -619,8 +655,8 @@
             Type: 'Annot', Subtype: 'Highlight', Rect: ctx.obj(rect), QuadPoints: ctx.obj(quad.flat()),
             C: ctx.obj([1, 0.85, 0]), CA: 0.38, F: 4, P: page.ref,
             AP: { N: ctx.register(appearance) }, NM: PDFHexString.fromText(annotationName),
-            T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText('Bookmark reference'),
-            Contents: PDFHexString.fromText(key)
+            T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText(bidNote?.title || 'Bookmark reference'),
+            Contents: PDFHexString.fromText(bidNote?.excerpt || key)
           });
           annotations.push(ctx.register(annot));
         }
@@ -651,38 +687,76 @@
     const ctx = pdf.context;
     const sections = [];
     const bidReviewMarker = PDFName.of('HVACOCRStudioBidReview');
-    if (takeoff.reviewGroups.length) {
+    const generatedMarker = PDFName.of('HVACOCRStudioOutline');
+    const pageByNumber = new Map(results.map((result) => [result.pageNumber, result]));
+    const mechanicalFirst = (a, b) => Number(pageByNumber.get(b.pageNumber).mechanical) - Number(pageByNumber.get(a.pageNumber).mechanical)
+      || a.pageNumber - b.pageNumber;
+    const notesByTopic = new Map();
+    for (const result of results) {
+      for (const note of result.bidNotes) {
+        if (!notesByTopic.has(note.title)) notesByTopic.set(note.title, new Map());
+        const byPage = notesByTopic.get(note.title);
+        const rank = note.label === 'Conduit' && /\b(?:EMT|CONDUITS?|RACEWAYS?)\b/i.test(note.phrase) ? 1 : 0;
+        if ((byPage.get(result.pageNumber)?.rank ?? -1) < rank) {
+          byPage.set(result.pageNumber, { ...note, pageNumber: result.pageNumber, rank });
+        }
+      }
+    }
+    const noteGroups = HvacBidReview.topicTitles.filter((title) => notesByTopic.has(title)).map((title) => ({
+      title,
+      children: [...notesByTopic.get(title).values()].sort(mechanicalFirst).map(({ pageNumber, phrase }) => {
+        const result = pageByNumber.get(pageNumber);
+        return { title: shortLabel([result.sheets[0] || result.mechanicalSection, phrase].filter(Boolean).join(' ')), page: pageNumber };
+      })
+    }));
+    if (takeoff.reviewGroups.length || noteGroups.length) {
       sections.push({
-        title: 'Bid Review', collapsed: true, marker: bidReviewMarker,
-        children: takeoff.reviewGroups.map(({ title, items }) => ({
+        title: 'Bid Review', collapsed: true,
+        children: [...noteGroups, ...takeoff.reviewGroups.map(({ title, items }) => ({
           title,
-          children: items.map(({ page, pageNumber, tags }) => {
+          children: [...items].sort(mechanicalFirst).map(({ pageNumber, tags }) => {
+            const result = pageByNumber.get(pageNumber);
             const more = tags.length > 3 ? ` +${tags.length - 3} more` : '';
-            return { title: `${page} · ${tags.slice(0, 3).join(', ')}${more}`, page: pageNumber };
+            const label = result.sheets[0] || result.mechanicalSection || '';
+            return { title: shortLabel([label, tags.slice(0, 3).join(', ') + more].filter(Boolean).join(' ')), page: pageNumber };
           })
-        }))
+        }))]
       });
     }
     const scope = Object.entries(HvacControlsTakeoff.kinds).map(([kind, title]) => ({
       title,
-      children: takeoff.references.filter((ref) => ref.kind === kind).map((ref) => ({
-        title: `${ref.page} · ${ref.heading}`, page: ref.pageNumber
+      children: takeoff.references.filter((ref) => ref.kind === kind).sort(mechanicalFirst).map((ref) => ({
+        title: bookmarkLabel(pageByNumber.get(ref.pageNumber), { ...ref, section: pageByNumber.get(ref.pageNumber).mechanicalSection }),
+        page: ref.pageNumber
       }))
     })).filter((group) => group.children.length);
     if (scope.length) sections.push({ title: 'Controls Takeoff', children: scope });
 
     const index = results.filter((result) => result.categories.includes('sheet_index'));
+    const drawingSheets = results.filter((result) => result.sheets.length && !result.categories.includes('sheet_index'));
+    const mechanical = drawingSheets.filter((result) => result.mechanical).map((result) => ({
+      title: bookmarkLabel(result), page: result.pageNumber
+    }));
+    const specSections = new Map();
+    for (const result of results) {
+      if (result.mechanicalSection && !specSections.has(result.mechanicalSection)) specSections.set(result.mechanicalSection, result);
+    }
+    const specs = [...specSections.values()].map((result) => ({
+      title: bookmarkLabel(result, { section: result.mechanicalSection }), page: result.pageNumber
+    }));
+    if (mechanical.length) sections.push({ title: 'Mechanical Sheets', collapsed: true, children: mechanical });
+    if (specs.length) sections.push({ title: 'Mechanical Specifications', collapsed: true, children: specs });
     if (index.length === 1) {
       sections.push({ title: 'Drawing Index', page: index[0].pageNumber });
     } else if (index.length > 1) {
-      sections.push({ title: 'Drawing Index', children: index.map(({pageNumber}) => ({
-        title: `PDF p. ${pageNumber}`, page: pageNumber
+      sections.push({ title: 'Drawing Index', children: index.map(({sheets, pageNumber}) => ({
+        title: sheets[0] || 'Index', page: pageNumber
       })) });
     }
     if (!hasIndexLinks) {
-      const identified = results.filter((result) => result.sheets.length && !result.categories.includes('sheet_index'));
-      if (identified.length) sections.push({ title: 'Drawing Sheets', children: identified.map((result) => ({
-        title: `${result.sheets[0]} · ${result.inferredTitle}`, page: result.pageNumber
+      const other = drawingSheets.filter((result) => !result.mechanical);
+      if (other.length) sections.push({ title: 'Other Drawings', collapsed: true, children: other.map((result) => ({
+        title: bookmarkLabel(result), page: result.pageNumber
       })) });
     }
     const outlines = PDFName.of('Outlines');
@@ -694,12 +768,58 @@
     let rootRef = pdf.catalog.get(outlines);
     let root = pdf.catalog.lookupMaybe(outlines, PDFDict);
     if (root) {
-      // Replace our previous review when a prepared PDF is run through Studio again.
+      const titleKey = PDFName.of('Title');
+      const titleOf = (item) => item.get(titleKey)?.decodeText?.() || '';
+      const childrenOf = (parent) => {
+        const items = [];
+        const seen = new Set();
+        for (let ref = parent.get(first); ref instanceof PDFRef && !seen.has(ref);) {
+          seen.add(ref);
+          const item = ctx.lookupMaybe(ref, PDFDict);
+          if (!item) break;
+          items.push(item);
+          ref = item.get(next);
+        }
+        return items;
+      };
+      const studioMarkup = pages.some((page) => {
+        const annots = page.node.Annots();
+        if (!annots) return false;
+        for (let i = 0; i < annots.size(); i++) {
+          if (annots.lookup(i)?.get?.(PDFName.of('NM'))?.decodeText?.()?.startsWith('HVAC OCR Studio ')) return true;
+        }
+        return false;
+      });
+      // Old exports had no outline marker. Recognize their distinctive tree shapes.
+      const legacyRef = /(?:^|\s\()PDF p\. \d+\)? · /;
+      const legacySheet = /^\[[A-Z][A-Z0-9\s.–-]*\] .+ \(p\.\d+\)$/i;
+      const legacyGroups = new Set(['Drawing Index', 'Drawing Sheets', 'Floor Plans', 'Schedules',
+        'Control Diagrams', 'Sequence of Operations', 'All Diagrams & Schematics', 'Details', 'General Notes & Legends']);
+      const onLeaves = (parent, predicate) => {
+        const leaves = childrenOf(parent);
+        return leaves.length > 0 && leaves.every((leaf) => !leaf.has(first) && predicate(titleOf(leaf)));
+      };
+      const isOldTakeoff = (item) => {
+        const groups = childrenOf(item);
+        return titleOf(item) === 'Controls Takeoff' && groups.length > 0 && groups.every((group) =>
+          Object.values(HvacControlsTakeoff.kinds).includes(titleOf(group)) && onLeaves(group, (title) => legacyRef.test(title)));
+      };
+      const isOldCrossReference = (item) => {
+        const tags = childrenOf(item);
+        return titleOf(item) === 'Equipment Cross-Reference' && tags.length > 0 && tags.every((group) =>
+          /^[A-Z]{1,6}-\d{1,4}[A-Z]?$/.test(titleOf(group)) && onLeaves(group, (title) => /\s\(p\.\d+\)$/.test(title)));
+      };
+      const previousItems = childrenOf(root);
+      const hasLegacySuite = studioMarkup && previousItems.some(isOldCrossReference) &&
+        previousItems.some((item) => titleOf(item) === 'Drawing Sheets' && onLeaves(item, (title) => legacySheet.test(title)));
+      // Refresh generated outlines when a prepared PDF is run through Studio again.
       for (let ref = root.get(first); ref instanceof PDFRef;) {
         const item = ctx.lookupMaybe(ref, PDFDict);
         if (!item) break;
         const following = item.get(next);
-        if (item.has(bidReviewMarker)) {
+        const legacy = studioMarkup && (isOldTakeoff(item) || (hasLegacySuite &&
+          (isOldCrossReference(item) || (legacyGroups.has(titleOf(item)) && onLeaves(item, (title) => legacySheet.test(title))))));
+        if (item.has(generatedMarker) || item.has(bidReviewMarker) || legacy) {
           const previous = item.get(prev);
           const link = (dict, key, value) => value ? dict.set(key, value) : dict.delete(key);
           if (previous) link(ctx.lookup(previous, PDFDict), next, following);
@@ -708,7 +828,6 @@
           else link(root, last, previous);
           const visible = 1 + Math.max(0, item.lookupMaybe(count, PDFNumber)?.asNumber() ?? 0);
           root.set(count, PDFNumber.of(Math.max(0, (root.lookupMaybe(count, PDFNumber)?.asNumber() ?? 0) - visible)));
-          break;
         }
         ref = following;
       }
@@ -723,13 +842,17 @@
     function appendItems(parent, parentRef, items) {
       let previous = parent.get(last);
       let visible = 0;
+      const labels = new Map();
       for (const item of items) {
         const ref = ctx.nextRef();
-        const dict = ctx.obj({ Title: PDFHexString.fromText(item.title), Parent: parentRef });
+        const repeat = (labels.get(item.title) || 0) + 1;
+        labels.set(item.title, repeat);
+        const title = repeat > 1 ? `${item.title} (${repeat})` : item.title;
+        const dict = ctx.obj({ Title: PDFHexString.fromText(title), Parent: parentRef });
         let target = item;
         while (target.children) target = target.children[0];
         dict.set(PDFName.of('Dest'), ctx.obj([pages[target.page - 1].ref, PDFName.of('Fit')]));
-        if (item.marker) dict.set(item.marker, item.marker);
+        if (parent === root) dict.set(generatedMarker, generatedMarker);
         if (item.children) {
           const children = appendItems(dict, ref, item.children);
           if (item.collapsed) dict.set(count, PDFNumber.of(-children));
@@ -750,7 +873,17 @@
       return visible;
     }
 
+    const preservedFirst = root.get(first);
+    const preservedLast = root.get(last);
+    root.delete(first);
+    root.delete(last);
     appendItems(root, rootRef, sections);
+    if (preservedFirst) {
+      const generatedLast = root.get(last);
+      ctx.lookup(generatedLast, PDFDict).set(next, preservedFirst);
+      ctx.lookup(preservedFirst, PDFDict).set(prev, generatedLast);
+      if (preservedLast) root.set(last, preservedLast);
+    }
     pdf.catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'));
   }
 
@@ -888,7 +1021,7 @@
     state.results = output.results;
     state.takeoff = output.takeoff;
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
-    el.bidReviewHint.hidden = !output.takeoff.reviewGroups.length;
+    el.bidReviewHint.hidden = !output.takeoff.reviewGroups.length && !output.results.some((page) => page.bidNotes.length);
     el.outputName.textContent = `${baseStem()}_searchable.pdf`;
     el.resultSummary.textContent = [
       formatCount(output.results.length, 'page processed', 'pages processed'),
