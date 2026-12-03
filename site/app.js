@@ -534,12 +534,14 @@
       text += item.str + ' ';
       runs.push({ item, start, end: text.length - 1 });
     }
-    const pattern = (value) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const pattern = (value) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
+      .replace(/[‐‑–—-]/g, '\\s*[-‐‑–—]\\s*').replace(/['’]/g, "['’]").replace(/\s+/g, '\\s+');
     for (const request of requests) {
       const phrase = new RegExp('(?<!\\w)' + pattern(request.phrase) + '(?!\\w)', 'gi');
       const context = request.excerpt && text.match(new RegExp(pattern(request.excerpt), 'i'));
       const hits = [...(context ? context[0] : text).matchAll(phrase)];
-      if (!hits.length || (hits.length !== 1 && !request.allowRepeated)) continue;
+      if (!hits.length || (hits.length !== 1 && !context && !request.allowRepeated) ||
+          (request.requireContext && !context && request.phrase.length < 18)) continue;
       const start = (context?.index || 0) + hits[0].index;
       const end = start + hits[0][0].length;
       const parts = [];
@@ -606,7 +608,7 @@
           if (section.notes.has(dedup)) continue;
           const note = { ...raw, pageNumber: result.pageNumber };
           section.notes.set(dedup, note);
-          add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
+          add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note, requireContext: true });
         }
         continue;
       }
@@ -763,6 +765,10 @@
         if (!existingAnnotations && annotations.size()) page.node.set(PDFName.of('Annots'), annotations);
       }
       signal.throwIfAborted();
+      specifications.unlocated = specifications.sections.flatMap((section) =>
+        [...section.notes.values()].filter((note) => !bookmarkViews.has(note)).map((note) => ({
+          section: section.title, pageNumber: note.pageNumber, excerpt: note.excerpt
+        })));
       buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications);
       return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff, specifications };
     } finally {
@@ -780,20 +786,22 @@
     const pageByNumber = new Map(results.map((result) => [result.pageNumber, result]));
     const mechanicalFirst = (a, b) => Number(pageByNumber.get(b.pageNumber).mechanical) - Number(pageByNumber.get(a.pageNumber).mechanical)
       || a.pageNumber - b.pageNumber;
+    const evidenceEntry = (title, page, evidence) => {
+      const view = bookmarkViews.get(evidence);
+      return { title: view ? title : shortLabel(title, 33) + ' (page)', page, view };
+    };
     const noteGroups = HvacBidReview.topicTitles.filter((title) => notesByTopic.has(title)).map((title) => ({
       title,
       children: notesByTopic.get(title).sort(mechanicalFirst).map((note) => {
         const result = pageByNumber.get(note.pageNumber);
         const label = shortLabel([result.sheets[0] || result.mechanicalSection, note.phrase].filter(Boolean).join(' '));
-        return { title: label, page: note.pageNumber, view: bookmarkViews.get(note) };
+        return evidenceEntry(label, note.pageNumber, note);
       })
     }));
     const differences = specifications.differences.map(({ title, plans, specifications }) => ({
       title,
-      children: [[plans, 'Plans'], [specifications, 'Specs']].map(([fact, source]) => ({
-        title: shortLabel([source, fact.reference, shortLabel(fact.phrase, 38)].filter(Boolean).join(' · '), 72),
-        page: fact.pageNumber, view: bookmarkViews.get(fact)
-      }))
+      children: [[plans, 'Plans'], [specifications, 'Specs']].map(([fact, source]) =>
+        evidenceEntry([source, fact.reference].filter(Boolean).join(' · '), fact.pageNumber, fact))
     }));
     const discrepancyGroups = differences.length ? [{ title: 'Possible plan / spec discrepancies', children: differences }] : [];
     if (takeoff.reviewGroups.length || noteGroups.length || differences.length) {
@@ -806,17 +814,17 @@
             const result = pageByNumber.get(pageNumber);
             const more = tags.length > 3 ? ` +${tags.length - 3} more` : '';
             const label = result.sheets[0] || result.mechanicalSection || '';
-            return { title: shortLabel([label, tags.slice(0, 3).join(', ') + more].filter(Boolean).join(' ')), page: pageNumber, view: bookmarkViews.get(item) };
+            return evidenceEntry([label, tags.slice(0, 3).join(', ') + more].filter(Boolean).join(' '), pageNumber, item);
           })
         }))]
       });
     }
     const scope = Object.entries(HvacControlsTakeoff.kinds).map(([kind, title]) => ({
       title,
-      children: takeoff.references.filter((ref) => ref.kind === kind).sort(mechanicalFirst).map((ref) => ({
-        title: bookmarkLabel(pageByNumber.get(ref.pageNumber), { ...ref, section: pageByNumber.get(ref.pageNumber).mechanicalSection }),
-        page: ref.pageNumber, view: bookmarkViews.get(ref)
-      }))
+      children: takeoff.references.filter((ref) => ref.kind === kind).sort(mechanicalFirst).map((ref) =>
+        evidenceEntry(bookmarkLabel(pageByNumber.get(ref.pageNumber), {
+          ...ref, section: pageByNumber.get(ref.pageNumber).mechanicalSection
+        }), ref.pageNumber, ref))
     })).filter((group) => group.children.length);
     if (scope.length) sections.push({ title: 'Controls Takeoff', children: scope });
 
@@ -828,14 +836,15 @@
     const specs = [...specifications.sections].sort((a, b) => {
       const rank = (entry) => /^(?:23 09|25 )/.test(entry.number) ? 0 : 1;
       return rank(a) - rank(b) || a.notes.values().next().value.pageNumber - b.notes.values().next().value.pageNumber;
-    }).map((section) => {
-      const topics = [...Map.groupBy(section.notes.values(), (note) => note.title)].map(([title, notes]) => ({
+    }).flatMap((section) => {
+      const anchored = [...section.notes.values()].filter((note) => bookmarkViews.has(note));
+      const topics = [...Map.groupBy(anchored, (note) => note.title)].map(([title, notes]) => ({
         title, collapsed: true,
         children: notes.map((note) => ({
-          title: shortLabel(note.excerpt, 72), page: note.pageNumber, view: bookmarkViews.get(note)
+          title: note.bookmark, page: note.pageNumber, view: bookmarkViews.get(note)
         }))
       }));
-      return { title: shortLabel(section.title), children: topics, collapsed: true };
+      return topics.length ? [{ title: section.title, children: topics, collapsed: true }] : [];
     });
     if (mechanical.length) sections.push({ title: 'Mechanical Sheets', collapsed: true, children: mechanical });
     if (specs.length) sections.push({ title: 'Controls Specification Review', collapsed: true, children: specs });
@@ -938,9 +947,11 @@
       const labels = new Map();
       for (const item of items) {
         const ref = ctx.nextRef();
-        const repeat = (labels.get(item.title) || 0) + 1;
-        labels.set(item.title, repeat);
-        const title = repeat > 1 ? `${item.title} (${repeat})` : item.title;
+        const label = shortLabel(item.title, 40);
+        const repeat = (labels.get(label) || 0) + 1;
+        labels.set(label, repeat);
+        const suffix = repeat > 1 ? ` (${repeat})` : '';
+        const title = shortLabel(label, 40 - suffix.length) + suffix;
         const dict = ctx.obj({ Title: PDFHexString.fromText(title), Parent: parentRef });
         let target = item;
         while (!target.page && target.children) target = target.children[0];
@@ -1551,6 +1562,7 @@
       specifications_file: state.specificationsFile,
       source_documents: state.sources,
       possible_discrepancies: state.specifications?.differences || [],
+      unlocated_spec_requirements: state.specifications?.unlocated || [],
       total_pages: state.results.length,
       links: {
         drawing_index: state.results.filter((r) => r.categories.includes('sheet_index')).map((r) => r.pageNumber),
