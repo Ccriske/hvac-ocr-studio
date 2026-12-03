@@ -12,7 +12,7 @@
 ## Open the export in Bluebeam Revu
 
 - Press **Alt+B** to open the Bookmarks panel. Start with **Bid Review** if it’s present. **Controls Takeoff** lists controls drawing sources by type. **Mechanical Sheets** collects mechanical drawings. **Controls Specification Review** contains sections with requirements that can affect the controls estimate.
-- Evidence bookmarks open around the highlighted note, tag, or heading when the app can locate the text reliably. Otherwise the bookmark opens the page. In the Markups List, filter to author **HVAC OCR Studio** to find the evidence by subject.
+- Studio limits generated bookmark names to 40 characters. Specification evidence names use the article number, subject, and any available duration or quantity. Each specification evidence bookmark opens at its highlight. Requirements without reliable text geometry appear in the JSON report. Drawing and discrepancy references marked **(page)** open at the full page. In the Markups List, filter to author **HVAC OCR Studio** to find the evidence by subject.
 - The specification scan reads every page, including continuation pages. It bookmarks controls obligations such as who furnishes or installs equipment, control power and conduit, network integration, programming, submittals, and testing or training. Outside dedicated controls sections, a clause needs a controls scope or a clear equipment integration requirement. Generic headers, reference lists, and unrelated trade requirements stay in the PDF for context.
 
 ### Possible plan and spec discrepancies

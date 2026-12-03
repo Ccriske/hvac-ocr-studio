@@ -11,6 +11,25 @@
   const sheetId = /^(?:[AGCSTELPFIHM]|M[A-Z]{1,2}|H[MV]|A[DS]|E[DLPS]|FP|PL)[ -]?\d{1,4}(?:\.\d+)?[A-Z]?$/i;
   const cleanLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const sectionAt = (line) => line.match(sectionHeader) || line.match(titledSection);
+  const topArticle = /^[123]\.\d{1,3}(?:\s+(.*)|$)/i;
+  const articleCode = /^([123]\.\d{1,3}(?:\.\d+)*)(?:\s|$)/;
+  const backgroundTitle = /^(?:DEFINITIONS|ABBREVIATIONS|ACRONYMS|REFERENCES|RELATED DOCUMENTS)\b/i;
+
+  function referenceLines(lines, blocked = false) {
+    const retained = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      const article = line.match(topArticle);
+      if (article) {
+        const next = lines.slice(i + 1, i + 4).find((candidate) => candidate.trim())?.trim() || '';
+        blocked = backgroundTitle.test(article[1] || next);
+      } else if (/^PART\s+[123]\b/i.test(line) || (sectionAt(line) && !sectionFooter.test(line))) {
+        blocked = false;
+      }
+      if (!blocked) retained.push(lines[i]);
+    }
+    return { retained, blocked };
+  }
 
   function drawingEvidence(page, lines) {
     const edges = [...(page.titleBlockLines || []), ...lines.slice(0, 10), ...lines.slice(-16)];
@@ -64,9 +83,18 @@
       }
       if (!separate && !current) continue;
       if (current && parts.length) current.part = parts.at(-1);
+      const startsInReferences = Boolean(current?.references);
+      const continuedArticle = current?.article || '';
+      if (current) {
+        current.references = referenceLines(lines, startsInReferences).blocked;
+        for (const line of lines) {
+          if (partHeading.test(line)) current.article = '';
+          else if (articleCode.test(line)) current.article = line.match(articleCode)[1];
+        }
+      }
       page.specification = {
         number: current?.number || '', title: current?.title || '', heading: header?.[0] || '',
-        part: current?.part || parts.at(-1) || '', partHeadings: parts
+        part: current?.part || parts.at(-1) || '', partHeadings: parts, startsInReferences, continuedArticle
       };
       if (lines.some((line) => /^END OF SECTION\b/i.test(line))) current = undefined;
     }
@@ -147,12 +175,15 @@
     let leadIn = '';
     let articleContext = '';
     let articleRule;
-    const clauses = specificationClauses(page.text);
+    let articleNumber = page.specification.continuedArticle || '';
+    const { retained } = referenceLines(page.text.split(/\r?\n/), page.specification.startsInReferences);
+    const clauses = specificationClauses(retained.join('\n'));
     for (const [index, { wording, item }] of clauses.entries()) {
       if (article.test(wording)) {
         leadIn = '';
         articleContext = controlsSubject.test(wording) ? wording : '';
         articleRule = rules.find(({ pattern }) => pattern.test(wording));
+        articleNumber = wording.match(articleCode)?.[1] || '';
         continue;
       }
       if (wording.endsWith(':')) {
@@ -175,8 +206,12 @@
       const key = wording.toUpperCase().replace(/[.;]$/, '');
       if (seen.has(key)) continue;
       seen.add(key);
+      const keyword = wording.match(match.pattern)?.[0] || match.label;
+      const amount = wording.match(/\b\d+(?:\.\d+)?\s*[- ]?\s*(?:YEARS?|MONTHS?|WEEKS?|DAYS?|HOURS?|MINUTES?|SECONDS?|SESSIONS?|COPIES)\b/i)?.[0];
+      const detail = amount && !keyword.includes(amount) ? keyword + ' · ' + amount : keyword;
+      const bookmark = [articleNumber, detail].filter(Boolean).join(' · ');
       const phrase = wording.length <= 150 ? wording : wording.match(match.pattern)?.[0] || wording.slice(0, 120).replace(/\s+\S*$/, '');
-      notes.push({ title: match.title, label: match.label, phrase, excerpt: wording, ...(prior ? { previousContext: prior } : {}) });
+      notes.push({ title: match.title, label: match.label, bookmark, phrase, excerpt: wording, ...(prior ? { previousContext: prior } : {}) });
     }
     return notes;
   }

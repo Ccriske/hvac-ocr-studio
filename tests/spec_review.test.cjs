@@ -132,7 +132,7 @@ test('limits adjacent trades to clauses with a controls scope or interface', () 
 
 test('keeps scope, field work, programming and closeout requirements in core controls sections', () => {
   const spec = { specification: { number: '23 09 23', title: 'DIRECT DIGITAL CONTROL' }, text: [
-    'PART 1 GENERAL', 'SECTION 23 09 23', '1.01 REFERENCES', 'A. Comply with Section 01 33 00.',
+    'PART 1 GENERAL', 'SECTION 23 09 23', '1.01 REFERENCES', 'A. Comply with Section 01 33 00.', '1.02 SCOPE',
     'B. Provide all work necessary for a complete installation.',
     'C. Provide 120 V power to the BAS panels; wiring by the electrical contractor.',
     'D. The controls contractor shall provide all flow meters furnished by others.',
@@ -167,4 +167,16 @@ test('keeps a measurable warranty clause without borrowing the heading for later
     '1.09 EXECUTION', 'A. Interlock the AHU with the fire alarm shutdown relay.'
   ].join('\n') };
   assert.deepEqual(scanControlsSpecification(spec).map(({ label }) => label), ['Closeout', 'Integration']);
+});
+
+test('suppresses reference and definition continuations and labels actionable clauses briefly', () => {
+  const pages = [
+    page(1, 'SECTION 23 09 23\nDIRECT DIGITAL CONTROL\n1.4\nDEFINITIONS\nA BAS gateway must expose these objects.\nSECTION 23 09 23 Page 1'),
+    page(2, '1.4.2 BACnet\nA BACnet device requires an identifier.\nSECTION 23 09 23 Page 2'),
+    page(3, '3.9 TRAINING\nProvide 32 hours of operator training.\nSECTION 23 09 23 Page 3')
+  ];
+  identifySpecifications(pages, 0);
+  assert.deepEqual(pages.map((p) => scanControlsSpecification(p).map((note) => note.bookmark)), [
+    [], [], ['3.9 · operator training · 32 hours']
+  ]);
 });
