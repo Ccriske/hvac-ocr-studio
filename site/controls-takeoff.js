@@ -139,7 +139,6 @@
     }
 
     const rows = [];
-    const counts = new Map();
     const addReview = (kind, tag, refs) => {
       if (!reviewByKind.has(kind)) reviewByKind.set(kind, new Map());
       const pages = reviewByKind.get(kind);
@@ -188,11 +187,8 @@
       const family = tag.split('-')[0];
       const ratings = [...new Set(evidence.filter((ref) => ref.kinds.includes('schedule') && !ref.inferred)
         .map((ref) => scheduleData(ref.text, tag)).filter(Boolean))].join(' | ');
-      counts.set(family, (counts.get(family) || 0) + 1);
       rows.push([tag, family, ratings, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
     }
-    const summary = [...counts].map(([family, count]) => ({ family, count }))
-      .sort((a, b) => b.count - a.count || a.family.localeCompare(b.family));
 
     const reviewGroups = Object.entries(reviewTitles).flatMap(([kind, title]) => {
       const pages = reviewByKind.get(kind);
@@ -201,7 +197,7 @@
         .map((item) => ({ ...item, tags: [...item.tags] }));
       return [{ title, items }];
     });
-    return { references, rows, headers: estimateHeaders, reviewGroups, summary };
+    return { references, rows, headers: estimateHeaders, reviewGroups };
   }
 
   function csvCell(value) {

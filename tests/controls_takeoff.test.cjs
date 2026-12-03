@@ -96,7 +96,7 @@ test('extracts controls families and escapes spreadsheet formulas', () => {
   assert.equal(csvCell(' =A1'), '"\' =A1"');
 });
 
-test('reads ratings from the schedule row and summarizes equipment by type', () => {
+test('reads ratings from the schedule row', () => {
   const schedule = drawing(2, 'M-601', 'MECHANICAL EQUIPMENT SCHEDULE', [
     'AHU-1    AIR HANDLER  4500 CFM  2.5 IN.WG  45 GPM  10 HP',
     'AHU-10   AIR HANDLER  9000 CFM  20 HP',
@@ -107,5 +107,4 @@ test('reads ratings from the schedule row and summarizes equipment by type', () 
   const report = buildTakeoff([schedule]);
   const ahu = report.rows.find((row) => row[0] === 'AHU-1');
   assert.deepEqual(ahu.slice(0, 3), ['AHU-1', 'AHU', '4500 CFM; 2.5 IN.WG; 45 GPM; 10 HP']);
-  assert.deepEqual(report.summary, [{ family: 'AHU', count: 2 }, { family: 'VAV', count: 2 }]);
 });

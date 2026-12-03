@@ -38,7 +38,7 @@
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
-    'exportGroup', 'outputName', 'resultSummary', 'equipmentSummary', 'resultWarning', 'bidReviewHint',
+    'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
     'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -559,7 +559,7 @@
         }
         const section = specSections.get(key);
         for (const raw of result.bidNotes) {
-          const dedup = raw.excerpt.toUpperCase().replace(/[.;]$/, '');
+          const dedup = raw.key || raw.excerpt.toUpperCase().replace(/[.;]$/, '');
           if (section.notes.has(dedup)) continue;
           const note = { ...raw, pageNumber: result.pageNumber };
           section.notes.set(dedup, note);
@@ -790,7 +790,8 @@
       return rank(a) - rank(b) || a.notes.values().next().value.pageNumber - b.notes.values().next().value.pageNumber;
     }).flatMap((section) => {
       const anchored = [...section.notes.values()].filter((note) => bookmarkViews.has(note));
-      const topics = [...Map.groupBy(anchored, (note) => note.title)].map(([title, notes]) => ({
+      const grouped = Map.groupBy(anchored, (note) => note.title);
+      const topics = HvacSpecReview.ruleTitles.filter((title) => grouped.has(title)).map((title) => [title, grouped.get(title)]).map(([title, notes]) => ({
         title, collapsed: true,
         children: notes.map((note) => ({
           title: note.bookmark, page: note.pageNumber, view: bookmarkViews.get(note)
@@ -1149,10 +1150,6 @@
     const warnings = [];
     if (review) warnings.push(`${formatCount(review, 'index entry needs', 'index entries need')} review. See the JSON report.`);
     if (blank) warnings.push(`No text detected on ${formatCount(blank, 'page')}.`);
-    el.equipmentSummary.textContent = output.takeoff.summary.length
-      ? 'Equipment on controls sources: ' + output.takeoff.summary.map(({ family, count }) => `${count} ${family}`).join(' · ')
-      : '';
-    el.equipmentSummary.hidden = !output.takeoff.summary.length;
     el.resultWarning.textContent = warnings.join(' ');
     el.resultWarning.hidden = !warnings.length;
     el.progressStrip.hidden = true;
@@ -1464,7 +1461,6 @@
       source_file: state.fileName,
       specifications_file: state.specificationsFile,
       source_documents: state.sources,
-      equipment_summary: state.takeoff?.summary || [],
       possible_discrepancies: state.specifications?.differences || [],
       unlocated_spec_requirements: state.specifications?.unlocated || [],
       total_pages: state.results.length,
