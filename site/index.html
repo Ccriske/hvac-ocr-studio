@@ -80,15 +80,7 @@
           <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
         </div>
         <p id="resultSummary" class="metrics"></p>
-        <div id="pointEstimate" class="points" hidden>
-          <table>
-            <caption>Point estimate</caption>
-            <thead><tr><th scope="col">Type</th><th scope="col">Qty</th><th scope="col">Points each</th><th scope="col">Points</th></tr></thead>
-            <tbody id="pointRows"></tbody>
-            <tfoot><tr><th scope="row" colspan="3">Total points</th><td id="pointTotal"></td></tr></tfoot>
-          </table>
-          <p class="note">Qty counts unique tags found on controls sources. Points each starts from typical values. Change them to your standards and the browser remembers them. The takeoff CSV uses these values.</p>
-        </div>
+        <p id="equipmentSummary" class="handoff" hidden></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
         <div class="auxiliary">
