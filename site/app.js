@@ -55,6 +55,7 @@
     ['control_diagram', /\b(?:(?:CONTROL[S]?|DDC|BAS|WIRING)\s+(?:DIAGRAMS?|SCHEMATICS?))\b/i],
     ['schedule', /\bSCHEDULES?\b/i],
     ['diagram', /\b(?:DIAGRAMS?|SCHEMATICS?|RISERS?)\b/i],
+    ['controls', /\b(?:CONTROLS?|DDC|BAS|BMS|BUILDING AUTOMATION)\b/i],
     ['floorplan', /\bPLANS?\b/i],
     ['detail', /\bDETAILS?\b/i],
     ['general', /\b(?:NOTES|LEGEND|SYMBOLS|ABBREVIATIONS|COVER)\b/i]
@@ -567,14 +568,8 @@
         }
         continue;
       }
-      const topics = new Map();
-      for (const note of result.bidNotes) {
-        const preferred = note.label === 'Conduit' && /\b(?:EMT|CONDUITS?|RACEWAYS?)\b/i.test(note.phrase);
-        if (!topics.has(note.title) || (preferred && !topics.get(note.title).preferred)) {
-          topics.set(note.title, { ...note, preferred, pageNumber: result.pageNumber });
-        }
-      }
-      for (const note of topics.values()) {
+      for (const raw of result.bidNotes) {
+        const note = { ...raw, pageNumber: result.pageNumber };
         if (!notesByTopic.has(note.title)) notesByTopic.set(note.title, []);
         notesByTopic.get(note.title).push(note);
         add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
@@ -636,7 +631,8 @@
         result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : specNumber.startsWith('23 ') ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
         result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
-          result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical);
+          result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical,
+          result.categories.some((c) => c === 'controls' || c === 'control_diagram' || c === 'sequence_of_ops'));
         const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
@@ -746,7 +742,7 @@
       title,
       children: notesByTopic.get(title).sort(mechanicalFirst).map((note) => {
         const result = pageByNumber.get(note.pageNumber);
-        const label = shortLabel([result.sheets[0] || result.mechanicalSection, note.phrase].filter(Boolean).join(' '));
+        const label = shortLabel([result.sheets[0] || result.mechanicalSection, note.bookmark].filter(Boolean).join(' '));
         return evidenceEntry(label, note.pageNumber, note);
       })
     }));

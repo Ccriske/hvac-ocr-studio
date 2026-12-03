@@ -5,19 +5,20 @@
   const mechanicalTitle = /\b(?:MECHANICAL|HVAC|HYDRONIC|DUCTWORK|CHILLED WATER|TERMINAL UNITS?|AIR HANDL(?:ER|ING)|VAV)\b/i;
   const sectionNumber = /\bSECTION\s+(23\s*\d{2}\s*\d{2}(?:\.\d{2})?)\b/i;
   const controls = /\b(?:BAS|BMS|DDC|EMCS|UMCS|BACNET|BUILDING (?:AUTOMATION|CONTROLS?|MANAGEMENT) SYSTEMS?|DIRECT DIGITAL CONTROLS?|(?:HVAC|MECHANICAL|TEMPERATURE|DDC|BAS) CONTROLS?|CONTROLS? (?:CONTRACTOR|SYSTEM|PANEL|WIR(?:E|ES|ING)|CABL(?:E|ES|ING)|POWER)|CONTROLS? (?:SCOPE|VENDOR|SUBCONTRACTOR)|EMCOR)\b/i;
-  const action = /\b(?:SHALL|MUST|PROVIDE|FURNISH(?:ED)?|INSTALL(?:ED)?|SUPPL(?:Y|IED)|INCLUD(?:E|ED|ES)|REQUIR(?:E|ED|ES)|PERMIT(?:TED)?|ALLOW(?:ED)?|ACCEPTABLE|COORDINATE|VERIFY|CONNECT|INTEGRAT(?:E|ED|ION)|RESPONSIB(?:LE|ILITY)|REMOVE|DEMOLISH|REPLAC(?:E|ED)|REUS(?:E|ED)|BY (?:THE )?(?:OTHERS|OWNER|OEM|DIVISION|[\w -]{0,35}(?:CONTRACTOR|VENDOR)))\b/i;
-  const specReference = /\b(?:DIV(?:ISION)?\.?\s*[-:]?\s*(?:23|25|26|27|28)|(?:SPEC(?:IFICATION)?\s+)?SECTION\s+(?:23|25|26|27|28)\s*\d{2}\s*\d{2}(?:\.\d{2,4})?)\b/i;
-  const specAction = /\b(?:SEE|REFER TO|PER|IN ACCORDANCE WITH|AS SPECIFIED|COMPLY WITH|BY|UNDER|COORDINATE WITH)\b/i;
+  const action = /\b(?:SHALL|MUST|PROVIDE|SUBMIT|FURNISH(?:ED)?|INSTALL(?:ED)?|SUPPL(?:Y|IED)|INCLUD(?:E|ED|ES)|REQUIR(?:E|ED|ES)|PERMIT(?:TED)?|ALLOW(?:ED)?|ACCEPTABLE|COORDINATE|VERIFY|CONNECT|INTEGRAT(?:E|ED|ION)|RESPONSIB(?:LE|ILITY)|REMOVE|DEMOLISH|REPLAC(?:E|ED)|REUS(?:E|ED)|BY (?:THE )?(?:OTHERS|OWNER|OEM|DIVISION|[\w -]{0,35}(?:CONTRACTOR|VENDOR)))\b/i;
+  // Items whose furnish/install/wire split changes the controls price.
+  const controlsItem = /\b(?:CONTROLS?|WIR(?:E|ES|ING)|CONDUITS?|CONTROL POWER|THERMOSTATS?|SENSORS?|DAMPERS?|ACTUATORS?|VALVES?|VFDS?|VARIABLE FREQUENCY DRIVES?|STARTERS?|SMOKE DETECTORS?|PNEUMATIC|NETWORK|GATEWAYS?|INTERLOCK(?:S|ED)?|METERS?)\b/i;
+  // Plan notes that change the controls price. "See Section…" references and general
+  // trade notes stay on the sheet; the specification bookmarks cover the spec itself.
   const topics = [
     { title: 'Scope & trade responsibilities', label: 'Responsibility',
-      pattern: /\b(?:[A-Z]+(?:[\s-]+[A-Z]+){0,3}\s+CONTRACTOR(?:'S)?\s+(?:IS\s+)?RESPONSIB(?:LE|ILITY)|RESPONSIB(?:LE|ILITY)|BY\s+(?:THE\s+)?(?:OTHERS|OWNER|OEM|(?:(?:[A-Z]+[\s-]+){0,4})(?:CONTRACTOR|VENDOR))|(?:BY|UNDER)\s+DIVISION\s+\d{2}|(?:OWNER|VENDOR|FACTORY)[-\s]+(?:FURNISHED|SUPPLIED|INSTALLED)|(?:FURNISHED|SUPPLIED|INSTALLED)\s+BY|EXCLUD(?:E|ED|ES)|NIC|NOT\s+IN\s+CONTRACT|(?:DEMOLISH|REMOVE|REUSE|REPLACE)\s+(?:ALL\s+)?EXISTING\s+(?:(?:BUILDING|HVAC)\s+)?(?:CONTROLS|BAS|DDC|BMS))\b/i },
-    { title: 'Specification references', label: 'Specification', pattern: specReference },
+      pattern: /\b(?:[A-Z]+(?:[\s-]+[A-Z]+){0,3}\s+CONTRACTOR(?:'S)?\s+(?:IS\s+)?RESPONSIB(?:LE|ILITY)|RESPONSIB(?:LE|ILITY)|BY\s+(?:THE\s+)?(?:OTHERS|OWNER|OEM|(?:(?:[A-Z]+[\s-]+){0,4})(?:CONTRACTOR|VENDOR))|(?:BY|UNDER)\s+DIVISION\s+\d{2}|(?:OWNER|VENDOR|FACTORY)[-\s]+(?:FURNISHED|SUPPLIED|INSTALLED)|(?:FURNISHED|SUPPLIED|INSTALLED|WIRED)\s+BY|EXCLUD(?:E|ED|ES)|NIC|NOT\s+IN\s+CONTRACT|(?:DEMOLISH|REMOVE|REUSE|REPLACE)\s+(?:ALL\s+)?EXISTING\b(?:\s+\w+){0,3})\b/i },
     { title: 'Conduit & wiring', label: 'Conduit',
-      pattern: /\b(?:EMT\s+CONDUITS?|RACEWAYS?|CONDUITS?|CONTROL\s+POWER|(?:CONTROL|LOW[\s-]+VOLTAGE|POWER|COMMUNICATIONS?)\s+(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING))|PLENUM[\s-]+RATED|JUNCTION\s+BOX(?:ES)?)\b/i },
+      pattern: /\b(?:EMT\s+CONDUITS?|RACEWAYS?|CONDUITS?|CONTROL\s+POWER|DEDICATED\s+CIRCUITS?|(?:CONTROL|LOW[\s-]+VOLTAGE|COMMUNICATIONS?)\s+(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING))|PLENUM[\s-]+RATED)\b/i },
     { title: 'Integration & interfaces', label: 'Integration',
-      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS|LONWORKS|(?:FACTORY|VENDOR)[-\s]+(?:CONTROLS?|GATEWAY)|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTERFACE(?:S)?|INTEGRAT(?:E|ED|ION)|(?:CONNECT|CONNECTION)\s+TO\s+(?:A\s+)?(?:FUTURE|EXISTING)\s+SYSTEM|NETWORK\s+(?:DROPS?|SWITCHES?))\b/i },
+      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS|LONWORKS|(?:FACTORY|VENDOR)[-\s]+(?:CONTROLS?|GATEWAY)|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTEGRAT(?:E|ED|ION)|(?:EXISTING|FUTURE)\s+(?:\w+\s+){0,3}FRONT\s+END|NETWORK\s+(?:DROPS?|SWITCHES?))\b/i },
     { title: 'Testing & closeout', label: 'Closeout',
-      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL\s+(?:PERFORMANCE\s+)?TEST(?:S|ING)?|ACCEPTANCE\s+TEST(?:S|ING)?|COMMISSION(?:ING)?|TREND(?:ING|S| LOGS?)|GRAPHICS|OPERATOR\s+TRAINING|TRAINING|SUBMITTALS?|AS[\s-]+BUILTS?|WARRANT(?:Y|IES))\b/i }
+      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL\s+(?:PERFORMANCE\s+)?TEST(?:S|ING)?|ACCEPTANCE\s+TEST(?:S|ING)?|COMMISSIONING|TREND(?:ING| LOGS?)|GRAPHICS|(?:OPERATOR\s+)?TRAINING|WARRANT(?:Y|IES))\b/i }
   ];
 
   function mechanicalSection(page) {
@@ -78,8 +79,8 @@
     return shortLabel([sheet, title].filter(Boolean).join(' ')) || 'Source sheet';
   }
 
-  function scanBidNotes(text, mechanical) {
-    const lines = text.replace(/\u00ad/g, '').split(/\r?\n|(?<=[.!?])\s+(?=[A-Z])/)
+  function scanBidNotes(text, mechanical, controlsSheet = false) {
+    const lines = text.replace(/­/g, '').split(/\r?\n|(?<=[.!?])\s+(?=[A-Z])/)
       .map((line) => line.replace(/\s+/g, ' ').trim());
     const seen = new Set();
     const notes = [];
@@ -92,33 +93,28 @@
         continuation.push(lines[j]);
       }
       const joined = [lines[i], ...continuation].join(' ');
+      const own = joined.match(controls) || (controlsSheet ? { index: 0 } : null);
+      // One topic per note: the first that applies, in estimating priority.
       for (const { title, label, pattern } of topics) {
         const match = joined.match(pattern);
-        if (!match) continue;
-        const spec = label === 'Specification';
-        const own = joined.match(controls);
-        const mechanicalSpec = spec && /^(?:23|25)$/.test(match[0].match(/\d{2}/)?.[0]);
-        if (spec ? !specAction.test(joined) && !(mechanicalSpec && own && action.test(joined)) : !action.test(joined)) continue;
-        if (!own && !mechanical && !mechanicalSpec) continue;
-        if (spec && !own && !mechanicalSpec && /\b(?:LIGHTING|RECEPTACLES?|FIRE ALARM)\b/i.test(joined)) continue;
+        if (!match || (label !== 'Integration' && !action.test(joined))) continue;
+        if (!own && !mechanical) continue;
         if (match.index >= lines[i].length && (!own || own.index >= lines[i].length)) continue;
-        if (!own && label === 'Conduit' && /\b(?:FIRE ALARM|LIGHTING|RECEPTACLES?|UTILIT(?:Y|IES))\b/i.test(joined)) continue;
-        if (!own && label === 'Responsibility' && /^NIC$/i.test(match[0])) continue;
-        let offset = match.index;
-        let line = i;
-        while (offset > lines[line].length && line < i + continuation.length) {
-          offset -= lines[line].length + 1;
-          line++;
-        }
-        const key = title + '|' + line + '|' + offset;
+        if (!own && label === 'Conduit' && /\b(?:FIRE ALARM|LIGHTING|RECEPTACLES?|UTILIT(?:Y|IES)|BRANCH CIRCUITS?)\b/i.test(joined)) continue;
+        if (!own && label === 'Responsibility' && (/^NIC$/i.test(match[0]) || !controlsItem.test(joined))) continue;
+        if (!own && label === 'Closeout') continue;
+        const sentence = (joined.split(/(?<=[.;])\s+/).find((part) => part.includes(match[0])) || joined)
+          .replace(/^\d{1,3}[.)]\s*/, '').replace(/\s+SHALL(?:\s+BE)?\b/i, '').replace(/[.;:]$/, '');
+        // Each scope statement is distinct; other topics need one bookmark per keyword on a sheet.
+        const key = label === 'Responsibility' ? label + '|' + sentence.toUpperCase()
+          : label + '|' + match[0].toUpperCase().replace(/[\s/-]+/g, ' ');
+        if (seen.has(key)) break;
+        seen.add(key);
         const center = Math.min(match.index, own?.index ?? match.index);
         const textStart = center > 100 ? Math.max(0, center - 60) : 0;
         const excerpt = joined.slice(textStart, Math.max(match.index + match[0].length + 90, textStart + 170)).trim();
-        const dedup = title + '|' + excerpt.toUpperCase();
-        if (seen.has(dedup) || seen.has(key)) continue;
-        seen.add(dedup);
-        seen.add(key);
-        notes.push({ title, label, phrase: match[0], excerpt });
+        notes.push({ title, label, phrase: match[0], excerpt, bookmark: label === 'Responsibility' ? sentence : match[0] });
+        break;
       }
     }
     return notes;
