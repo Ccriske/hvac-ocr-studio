@@ -174,7 +174,7 @@
     return '';
   }
 
-  function classifyDocument(results, layouts, positions) {
+  function classifyDocument(results, layouts) {
     const indexPages = new Set();
     const index = new Map();
     const conflicts = new Set();
@@ -219,7 +219,6 @@
         result.inferredTitle = 'Drawing Index';
         result.classificationSource = 'index_page';
         if (sheet) result.sheets = [sheet];
-        if (field) positions.set(result.pageNumber, field);
         continue;
       }
 
@@ -256,7 +255,6 @@
         result.inferredTitle = field ? 'Drawing sheet' : spatialSet ? 'Unidentified sheet' : (lines[0]?.slice(0, 135) || 'Untitled Sheet');
       }
       if (sheet) result.sheets = [sheet];
-      if (field) positions.set(result.pageNumber, field);
       if (!result.categories.length) result.categories = ['unclassified'];
       result.isAnyDiagram = result.categories.some((c) => c === 'diagram' || c === 'control_diagram');
     }
@@ -277,7 +275,6 @@
         return { number, title, page: pages.length === 1 ? pages[0] : null, duplicate: pages.length > 1 };
       });
     }
-    return spatialSet;
   }
 
   function openPreview(bytes) {
@@ -513,8 +510,9 @@
     return { rows, candidates, titleNear: () => vicinity.filter((text) => !/^(?:\d+|SHEET|ID)$/i.test(text)) };
   }
 
-  function addBidNoteHighlights(refs, notes, items, styles, viewport, measure) {
-    if (!notes.length) return;
+  function evidenceHighlights(requests, items, styles, viewport, measure) {
+    const highlights = [];
+    if (!requests.length) return highlights;
     let text = '';
     const runs = [];
     for (const item of items) {
@@ -524,24 +522,85 @@
       runs.push({ item, start, end: text.length - 1 });
     }
     const pattern = (value) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-    for (const note of notes) {
-      const phrase = new RegExp('\\b' + pattern(note.phrase) + '\\b', 'gi');
-      const context = text.match(new RegExp(pattern(note.excerpt), 'i'));
-      const hits = context ? [...context[0].matchAll(phrase)] : [...text.matchAll(phrase)];
-      if (hits.length !== 1) continue;
+    for (const request of requests) {
+      const phrase = new RegExp('(?<!\\w)' + pattern(request.phrase) + '(?!\\w)', 'gi');
+      const context = request.excerpt && text.match(new RegExp(pattern(request.excerpt), 'i'));
+      const hits = [...(context ? context[0] : text).matchAll(phrase)];
+      if (!hits.length || (hits.length !== 1 && !request.allowRepeated)) continue;
       const start = (context?.index || 0) + hits[0].index;
       const end = start + hits[0][0].length;
+      const parts = [];
       for (const run of runs) {
         if (run.start >= end) break;
         if (run.end <= start) continue;
         const from = Math.max(start, run.start) - run.start;
         const length = Math.min(end, run.end) - run.start - from;
         const part = textGeometry(run.item, styles, viewport, measure)?.part(from, length);
-        if (!part) continue;
-        const key = 'bid note ' + note.label + ' ' + run.start + ' ' + from;
-        refs.set(key, { ...part, bidNote: note });
+        if (!part) {
+          parts.length = 0;
+          break;
+        }
+        parts.push(part);
+      }
+      if (!parts.length) continue;
+      const [left, bottom, right, top] = viewport.viewBox;
+      if (parts.some(({ rect }) => rect[0] < left - 1 || rect[1] < bottom - 1 || rect[2] > right + 1 || rect[3] > top + 1)) continue;
+      highlights.push({
+        request,
+        quad: parts.flatMap(({ quad }) => quad),
+        rect: [
+          Math.min(...parts.map(({ rect }) => rect[0])), Math.min(...parts.map(({ rect }) => rect[1])),
+          Math.max(...parts.map(({ rect }) => rect[2])), Math.max(...parts.map(({ rect }) => rect[3]))
+        ]
+      });
+    }
+    return highlights;
+  }
+
+  function bookmarkRegion(rect, [left, bottom, right, top]) {
+    const width = right - left;
+    const height = top - bottom;
+    const x = (rect[0] + rect[2]) / 2;
+    const y = (rect[1] + rect[3]) / 2;
+    const w = Math.min(width, Math.max(width * .46, rect[2] - rect[0] + width * .08));
+    const h = Math.min(height, Math.max(height * .34, rect[3] - rect[1] + height * .08));
+    const x0 = Math.max(left, Math.min(right - w, x - w / 2));
+    const y0 = Math.max(bottom, Math.min(top - h, y - h / 2));
+    return [x0, y0, x0 + w, y0 + h];
+  }
+
+  function collectBookmarkEvidence(results, takeoff) {
+    const notesByTopic = new Map();
+    const byPage = new Map();
+    const add = (page, request) => {
+      if (!byPage.has(page)) byPage.set(page, []);
+      byPage.get(page).push(request);
+    };
+    for (const result of results) {
+      const topics = new Map();
+      for (const note of result.bidNotes) {
+        const preferred = note.label === 'Conduit' && /\b(?:EMT|CONDUITS?|RACEWAYS?)\b/i.test(note.phrase);
+        if (!topics.has(note.title) || (preferred && !topics.get(note.title).preferred)) {
+          topics.set(note.title, { ...note, preferred, pageNumber: result.pageNumber });
+        }
+      }
+      for (const note of topics.values()) {
+        if (!notesByTopic.has(note.title)) notesByTopic.set(note.title, []);
+        notesByTopic.get(note.title).push(note);
+        add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
       }
     }
+    for (const source of takeoff.references) {
+      add(source.pageNumber, { phrase: source.anchorHeading, subject: HvacControlsTakeoff.kinds[source.kind], target: source });
+    }
+    for (const { title, items } of takeoff.reviewGroups) {
+      for (const item of items) {
+        for (const tag of item.tags.slice(0, 3)) {
+          add(item.pageNumber, { phrase: tag, subject: title, target: item, allowRepeated: true });
+        }
+      }
+    }
+    return { notesByTopic, byPage };
   }
 
   async function finishPdfNavigation(bytes, results, signal) {
@@ -568,8 +627,7 @@
         layouts.push(pageLayout(fragments, viewport));
         page.cleanup();
       }
-      const positions = new Map();
-      const spatialSet = classifyDocument(results, layouts, positions);
+      classifyDocument(results, layouts);
       const lookalikes = results.map((result) => [...result.text.matchAll(EQUIPMENT_LOOKALIKE_RE)].map((match) => match[0].toUpperCase()));
       const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
       for (let i = 0; i < results.length; i++) {
@@ -585,80 +643,65 @@
       const takeoff = buildTakeoff(results);
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
         row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
-      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks);
-      updateProgress(97, 'Adding drawing index links and highlighted references...');
+      const { byPage, notesByTopic } = collectBookmarkEvidence(results, takeoff);
+      const bookmarkViews = new Map();
+      updateProgress(97, 'Linking bookmarks to highlighted evidence...');
       for (const result of results) {
         signal.throwIfAborted();
-        const refs = new Map();
-        const sheet = result.sheets[0];
-        const field = positions.get(result.pageNumber);
-        if (sheet && field) refs.set(sheet, { ...field, priority: 100 });
-        const tags = takeoff.highlightTags.get(result.pageNumber) || new Set();
-        const addSheetByText = sheet && !field && !spatialSet;
-        if (tags.size || addSheetByText || result.bidNotes.length) {
-          const previewPage = await preview.getPage(result.pageNumber);
-          const viewport = previewPage.getViewport({ scale: 1 });
-          const { items, styles } = await previewPage.getTextContent();
-          addBidNoteHighlights(refs, result.bidNotes, items, styles, viewport, measure);
-          for (const item of items) {
-            if (!item.str) continue;
-            const hits = [...item.str.matchAll(EQUIPMENT_TAG_RE), ...item.str.matchAll(EQUIPMENT_LOOKALIKE_RE)]
-              .map((match) => ({ match, key: aliases.get(match[0].toUpperCase()) || match[0].toUpperCase() }))
-              .filter((hit) => tags.has(hit.key));
-            if (addSheetByText) {
-              const match = [...item.str.matchAll(SHEET_NO_RE)].find((m) => sheetKey(m[0]) === sheetKey(sheet));
-              if (match) hits.push({ match, key: sheet });
-            }
-            if (!hits.length) continue;
-            const geometry = textGeometry(item, styles, viewport, measure);
-            if (!geometry) continue;
-            const edge = isTitleBlockPoint(geometry.x0, geometry.y0, viewport.width, viewport.height);
-            for (const { match, key } of hits) {
-              const exact = match[0].toUpperCase() === key;
-              const rank = key === sheet ? sheetCandidate(item.str.trim())?.rank || 0 : 0;
-              const priority = rank * 2 + (key === sheet && edge ? 1 : 0) + (exact ? 2 : 1);
-              if ((refs.get(key)?.priority || 0) >= priority) continue;
-              const part = geometry.part(match.index, match[0].length);
-              if (!part) continue;
-              const [left, low, right, high] = previewPage.view;
-              const [x0,y0,x1,y1] = part.rect;
-              if (x0 < left - 1 || y0 < low - 1 || x1 > right + 1 || y1 > high + 1) continue;
-              refs.set(key, { ...part, priority });
-            }
-          }
-          previewPage.cleanup();
-        }
+        const requests = byPage.get(result.pageNumber) || [];
         const page = pages[result.pageNumber - 1];
         const existingAnnotations = page.node.Annots();
         const existingNames = new Set();
-        for (let i = 0; i < (existingAnnotations?.size() || 0); i++) {
+        for (let i = (existingAnnotations?.size() || 0) - 1; i >= 0; i--) {
           const annot = existingAnnotations.lookup(i);
           const name = annot?.get?.(PDFName.of('NM'))?.decodeText?.();
-          if (name) existingNames.add(name);
+          const author = annot?.get?.(PDFName.of('T'))?.decodeText?.();
+          const subject = annot?.get?.(PDFName.of('Subj'))?.decodeText?.();
+          const oldHighlight = /^HVAC OCR Studio p\d+ /.test(name || '') &&
+            (subject === 'Bookmark reference' || /^HVAC OCR Studio p\d+ bid note /.test(name));
+          const highlight = annot?.get?.(PDFName.of('Subtype')) === PDFName.of('Highlight');
+          if (highlight && author === 'HVAC OCR Studio' && (oldHighlight || name?.startsWith('HVAC OCR Studio evidence '))) {
+            existingAnnotations.remove(i);
+          } else if (name) {
+            existingNames.add(name);
+          }
         }
         indexLinks += [...existingNames].filter((name) => name.startsWith('HVAC OCR Studio index ')).length;
         const annotations = existingAnnotations || ctx.obj([]);
-        for (const [key, { quad, rect, bidNote }] of refs) {
-          const annotationName = `HVAC OCR Studio p${result.pageNumber} ${key}`;
-          if (existingNames.has(annotationName)) continue;
-          const [left, bottom, right, top] = rect;
-          const relative = quad.map(([x, y]) => [x - left, y - bottom]);
-          const appearance = ctx.formXObject([
-            setGraphicsState('Marker'), setFillingRgbColor(1, 0.85, 0),
-            moveTo(...relative[0]), lineTo(...relative[1]), lineTo(...relative[3]),
-            lineTo(...relative[2]), closePath(), fill()
-          ], {
-            BBox: ctx.obj([0, 0, right - left, top - bottom]),
-            Resources: ctx.obj({ ExtGState: { Marker: { Type: 'ExtGState', BM: 'Multiply', ca: 0.38 } } })
-          });
-          const annot = ctx.obj({
-            Type: 'Annot', Subtype: 'Highlight', Rect: ctx.obj(rect), QuadPoints: ctx.obj(quad.flat()),
-            C: ctx.obj([1, 0.85, 0]), CA: 0.38, F: 4, P: page.ref,
-            AP: { N: ctx.register(appearance) }, NM: PDFHexString.fromText(annotationName),
-            T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText(bidNote?.title || 'Bookmark reference'),
-            Contents: PDFHexString.fromText(bidNote?.excerpt || key)
-          });
-          annotations.push(ctx.register(annot));
+        if (requests.length) {
+          const previewPage = await preview.getPage(result.pageNumber);
+          const viewport = previewPage.getViewport({ scale: 1 });
+          const { items, styles } = await previewPage.getTextContent();
+          const highlights = evidenceHighlights(requests, items, styles, viewport, measure);
+          const marked = new Set();
+          for (const { request, rect, quad } of highlights) {
+            if (!bookmarkViews.has(request.target)) bookmarkViews.set(request.target, bookmarkRegion(rect, previewPage.view));
+            const markKey = quad.flat().join(',');
+            if (marked.has(markKey)) continue;
+            marked.add(markKey);
+            const [left, bottom, right, top] = rect;
+            const shapes = [];
+            for (let i = 0; i < quad.length; i += 4) {
+              const [a, b, c, d] = quad.slice(i, i + 4).map(([x, y]) => [x - left, y - bottom]);
+              shapes.push(moveTo(...a), lineTo(...b), lineTo(...d), lineTo(...c), closePath());
+            }
+            const appearance = ctx.formXObject([
+              setGraphicsState('Marker'), setFillingRgbColor(1, 0.85, 0), ...shapes, fill()
+            ], {
+              BBox: ctx.obj([0, 0, right - left, top - bottom]),
+              Resources: ctx.obj({ ExtGState: { Marker: { Type: 'ExtGState', BM: 'Multiply', ca: 0.38 } } })
+            });
+            const annot = ctx.obj({
+              Type: 'Annot', Subtype: 'Highlight', Rect: ctx.obj(rect), QuadPoints: ctx.obj(quad.flat()),
+              C: ctx.obj([1, 0.85, 0]), CA: 0.38, F: 4, P: page.ref,
+              AP: { N: ctx.register(appearance) },
+              NM: PDFHexString.fromText(`HVAC OCR Studio evidence p${result.pageNumber} ${marked.size}`),
+              T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText(request.subject),
+              Contents: PDFHexString.fromText(request.excerpt || request.phrase)
+            });
+            annotations.push(ctx.register(annot));
+          }
+          previewPage.cleanup();
         }
         const index = layouts[result.pageNumber - 1].rows;
         for (const row of result.indexRows) {
@@ -675,6 +718,7 @@
         if (!existingAnnotations && annotations.size()) page.node.set(PDFName.of('Annots'), annotations);
       }
       signal.throwIfAborted();
+      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews);
       return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff };
     } finally {
       signal.removeEventListener('abort', cancel);
@@ -682,7 +726,7 @@
     }
   }
 
-  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks) {
+  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews) {
     const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
     const ctx = pdf.context;
     const sections = [];
@@ -691,22 +735,12 @@
     const pageByNumber = new Map(results.map((result) => [result.pageNumber, result]));
     const mechanicalFirst = (a, b) => Number(pageByNumber.get(b.pageNumber).mechanical) - Number(pageByNumber.get(a.pageNumber).mechanical)
       || a.pageNumber - b.pageNumber;
-    const notesByTopic = new Map();
-    for (const result of results) {
-      for (const note of result.bidNotes) {
-        if (!notesByTopic.has(note.title)) notesByTopic.set(note.title, new Map());
-        const byPage = notesByTopic.get(note.title);
-        const rank = note.label === 'Conduit' && /\b(?:EMT|CONDUITS?|RACEWAYS?)\b/i.test(note.phrase) ? 1 : 0;
-        if ((byPage.get(result.pageNumber)?.rank ?? -1) < rank) {
-          byPage.set(result.pageNumber, { ...note, pageNumber: result.pageNumber, rank });
-        }
-      }
-    }
     const noteGroups = HvacBidReview.topicTitles.filter((title) => notesByTopic.has(title)).map((title) => ({
       title,
-      children: [...notesByTopic.get(title).values()].sort(mechanicalFirst).map(({ pageNumber, phrase }) => {
-        const result = pageByNumber.get(pageNumber);
-        return { title: shortLabel([result.sheets[0] || result.mechanicalSection, phrase].filter(Boolean).join(' ')), page: pageNumber };
+      children: notesByTopic.get(title).sort(mechanicalFirst).map((note) => {
+        const result = pageByNumber.get(note.pageNumber);
+        const label = shortLabel([result.sheets[0] || result.mechanicalSection, note.phrase].filter(Boolean).join(' '));
+        return { title: label, page: note.pageNumber, view: bookmarkViews.get(note) };
       })
     }));
     if (takeoff.reviewGroups.length || noteGroups.length) {
@@ -714,11 +748,12 @@
         title: 'Bid Review', collapsed: true,
         children: [...noteGroups, ...takeoff.reviewGroups.map(({ title, items }) => ({
           title,
-          children: [...items].sort(mechanicalFirst).map(({ pageNumber, tags }) => {
+          children: [...items].sort(mechanicalFirst).map((item) => {
+            const { pageNumber, tags } = item;
             const result = pageByNumber.get(pageNumber);
             const more = tags.length > 3 ? ` +${tags.length - 3} more` : '';
             const label = result.sheets[0] || result.mechanicalSection || '';
-            return { title: shortLabel([label, tags.slice(0, 3).join(', ') + more].filter(Boolean).join(' ')), page: pageNumber };
+            return { title: shortLabel([label, tags.slice(0, 3).join(', ') + more].filter(Boolean).join(' ')), page: pageNumber, view: bookmarkViews.get(item) };
           })
         }))]
       });
@@ -727,7 +762,7 @@
       title,
       children: takeoff.references.filter((ref) => ref.kind === kind).sort(mechanicalFirst).map((ref) => ({
         title: bookmarkLabel(pageByNumber.get(ref.pageNumber), { ...ref, section: pageByNumber.get(ref.pageNumber).mechanicalSection }),
-        page: ref.pageNumber
+        page: ref.pageNumber, view: bookmarkViews.get(ref)
       }))
     })).filter((group) => group.children.length);
     if (scope.length) sections.push({ title: 'Controls Takeoff', children: scope });
@@ -851,7 +886,8 @@
         const dict = ctx.obj({ Title: PDFHexString.fromText(title), Parent: parentRef });
         let target = item;
         while (target.children) target = target.children[0];
-        dict.set(PDFName.of('Dest'), ctx.obj([pages[target.page - 1].ref, PDFName.of('Fit')]));
+        const destination = target.view ? [PDFName.of('FitR'), ...target.view] : [PDFName.of('Fit')];
+        dict.set(PDFName.of('Dest'), ctx.obj([pages[target.page - 1].ref, ...destination]));
         if (parent === root) dict.set(generatedMarker, generatedMarker);
         if (item.children) {
           const children = appendItems(dict, ref, item.children);

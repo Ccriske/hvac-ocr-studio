@@ -12,7 +12,7 @@
 ## Open the export in Bluebeam Revu
 
 - Press **Alt+B** to open the Bookmarks panel. Start with **Bid Review** if it’s present. **Controls Takeoff** lists controls source sheets by type. **Mechanical Sheets** and **Mechanical Specifications** collect mechanical drawings and Division 23 sections before the general drawing index. Bookmark labels use the sheet ID or spec section and a short subject.
-- In the Markups List, look for the author **HVAC OCR Studio** to review, hide, or remove generated highlights. Highlights appear only where the app can locate the text on the PDF page.
+- **Bid Review** and **Controls Takeoff** bookmarks open around the highlighted note, tag, or heading when the app can locate the text reliably. Other bookmarks open the sheet. In the Markups List, filter to author **HVAC OCR Studio** to find the evidence by subject.
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
 
@@ -24,13 +24,13 @@ In Bluebeam, expand **Controls Takeoff** for source pages grouped by control sch
 
 Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
 
-Equipment highlights are limited to schedules, schematics, and points lists. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
+Equipment tags are highlighted when they are evidence for a Bid Review item. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
 
 ## How sheet identification works
 
-Studio reads a drawing index or sheet list by finding its column headers and matching sheet numbers with titles on the same row. The printed value in a labeled title-block field takes precedence over nearby callouts, and the highlight uses that field’s location. It matches using title-block text, PDF page labels, and distinctive headings. For sheets it cannot match to the index, it checks page headings and Division 23 section headings. A reference such as “See M-601” is treated as a reference, and conflicting or weak evidence can leave a page unclassified. When a set has a consistent labeled sheet-ID field, Studio skips uncertain identities and avoids using body notes as sheet titles.
+Studio reads a drawing index or sheet list by finding its column headers and matching sheet numbers with titles on the same row. The printed value in a labeled title-block field takes precedence over nearby callouts. It matches using title-block text, PDF page labels, and distinctive headings. For sheets it cannot match to the index, it checks page headings and Division 23 section headings. A reference such as “See M-601” is treated as a reference, and conflicting or weak evidence can leave a page unclassified. When a set has a consistent labeled sheet-ID field, Studio skips uncertain identities and avoids using body notes as sheet titles.
 
 Browser OCR checks all four page edges on portrait and landscape sheets at 0°, 90°, 180°, and 270°. It also checks for explicitly labeled sheet numbers inside the page when edge text does not identify the sheet. Low-resolution scans, ambiguous sheet numbers, and text split across unusual layouts can still require review.
 

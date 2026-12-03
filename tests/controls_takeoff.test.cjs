@@ -20,6 +20,18 @@ test('recognizes multiple explicit controls headings on a sheet and ignores pros
   assert.deepEqual(pageEvidence(drawing(7, 'M-702', 'CONTROLS', 'POINTS SCHEDULE INSTRUCTIONS:')).map((entry) => entry.kind), ['notes']);
 });
 
+test('uses the body heading as the evidence target when the bookmark title comes from the index', () => {
+  const sheet = drawing(8, 'M-712', 'MECHANICAL CONTROLS - VAV POINTS LIST', [
+    'POINTS LIST SCHEDULE FOR UNIT CONTROLLER',
+    'MECHANICAL CONTROLS - VAV POINTS LIST'
+  ].join('\n'));
+  assert.deepEqual(pageEvidence(sheet), [{
+    kind: 'points',
+    heading: 'MECHANICAL CONTROLS - VAV POINTS LIST',
+    anchorHeading: 'POINTS LIST SCHEDULE FOR UNIT CONTROLLER'
+  }]);
+});
+
 test('keeps supported tags and their estimating evidence, while flags may cite other pages', () => {
   const report = buildTakeoff([
     drawing(4, 'M-001', 'DRAWING INDEX', '', ['AHU-01'], ['sheet_index']),
@@ -34,8 +46,6 @@ test('keeps supported tags and their estimating evidence, while flags may cite o
   assert.equal(ahu[4], 'M-701 (PDF p. 10)');
   assert.match(ahu[5], /AHU-1.*MD101/);
   assert.deepEqual(ahu.slice(6), ['', '']);
-  assert.deepEqual([...report.highlightTags.get(7)], ['AHU-01', 'FPVAV-02']);
-  assert.deepEqual([...report.highlightTags.keys()], [7, 10]);
   assert.ok(report.rows.every((row) => row.length === report.headers.length));
   assert.deepEqual(report.reviewGroups, [
     { title: 'Check tag variants', items: [
@@ -51,7 +61,7 @@ test('keeps supported tags and their estimating evidence, while flags may cite o
   ]);
 });
 
-test('labels possible typical and OCR matches, with no new rows or highlights for implied tags', () => {
+test('labels possible typical and OCR matches, with no new rows for implied tags', () => {
   const report = buildTakeoff([
     drawing(1, 'M-601', 'MECHANICAL EQUIPMENT SCHEDULE', '', ['VAV-01', 'AHU-01'], ['schedule']),
     drawing(2, 'M-701', 'CONTROLS DETAILS', 'TYPICAL VAV CONTROL DIAGRAM', []),
@@ -65,7 +75,6 @@ test('labels possible typical and OCR matches, with no new rows or highlights fo
   assert.equal(report.rows[0][2], '');
   assert.equal(report.rows[1][2], 'OCR match, verify: M-706 (PDF p. 7); Typical, verify: M-701 (PDF p. 2)');
   assert.equal(report.rows[1][4], 'M-702 (PDF p. 3)');
-  assert.equal(report.highlightTags.has(2), false);
   assert.equal(report.reviewGroups.length, 0);
 });
 
