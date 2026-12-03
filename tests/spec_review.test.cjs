@@ -1,9 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../site/spec-review.js');
-require('../site/bid-review.js');
-const { documentRole, identifySpecifications, precedingRequirement, compareRequirements } = globalThis.HvacSpecReview;
-const { scanBidNotes } = globalThis.HvacBidReview;
+const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = globalThis.HvacSpecReview;
 const page = (pageNumber, text, sheets = [], category = '') => ({
   pageNumber, text, sheets, categories: category ? [category] : []
 });
@@ -107,11 +105,66 @@ test('finds distinct spec requirements and keeps context from a continued clause
     { ...page(2, 'duct temperature sensors with adjustable offsets.\nPART 3 EXECUTION\nPerform commissioning tests.'), sourceFile: 'spec.pdf' }
   ];
   identifySpecifications(pages, 0);
-  const first = scanBidNotes(pages[0].text, true, true);
-  assert.deepEqual(first.filter(({ label }) => label === 'Documents').map(({ phrase }) => phrase), ['shop drawings', 'product data']);
+  const first = scanControlsSpecification(pages[0]);
+  assert.deepEqual(first.filter(({ label }) => label === 'Documents').map(({ phrase }) => phrase), ['Submit shop drawings.', 'Submit product data.']);
   const prior = precedingRequirement(...pages);
-  const next = scanBidNotes(pages[1].text, true, true, prior);
-  assert.ok(next.some(({ phrase, previousContext }) => phrase === 'sensors' && previousContext.includes('shall furnish')));
-  assert.ok(next.some(({ phrase }) => phrase === 'commissioning'));
+  const next = scanControlsSpecification(pages[1], prior);
+  assert.ok(next.some(({ phrase, previousContext }) => phrase.includes('sensors') && previousContext.includes('shall furnish')));
+  assert.ok(next.some(({ phrase }) => phrase.includes('commissioning')));
   assert.equal(precedingRequirement(pages[0], { ...pages[1], sourceFile: 'another.pdf' }), '');
+});
+
+test('limits adjacent trades to clauses with a controls scope or interface', () => {
+  const spec = { specification: { number: '26 05 33', title: 'RACEWAYS AND BOXES' }, text: [
+    '1.01 RELATED SECTIONS',
+    'A. Refer to Division 23.',
+    'B. Provide EMT conduit for lighting and branch circuits.',
+    'C. Install BAS control wiring in EMT conduit in mechanical rooms.',
+    'D. Provide BACnet for the lighting control network.',
+    'E. Provide insulation on refrigerant piping.',
+    'F. Install fire alarm shutdown relays and connect them to the BAS.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(spec).map(({ excerpt, label }) => [excerpt, label]), [
+    ['Install BAS control wiring in EMT conduit in mechanical rooms.', 'Wiring'],
+    ['Install fire alarm shutdown relays and connect them to the BAS.', 'Integration']
+  ]);
+});
+
+test('keeps scope, field work, programming and closeout requirements in core controls sections', () => {
+  const spec = { specification: { number: '23 09 23', title: 'DIRECT DIGITAL CONTROL' }, text: [
+    'PART 1 GENERAL', 'SECTION 23 09 23', '1.01 REFERENCES', 'A. Comply with Section 01 33 00.',
+    'B. Provide all work necessary for a complete installation.',
+    'C. Provide 120 V power to the BAS panels; wiring by the electrical contractor.',
+    'D. The controls contractor shall provide all flow meters furnished by others.',
+    'E. Program alarm delays and occupied setpoints.',
+    'F. Warranty: 2 years.',
+    'G. Provide two days of operator training.',
+    'H. Submit BAS shop drawings.',
+    'I. The BAS shall trend supply temperatures every five minutes.',
+    'J. Submit BAS shop drawings.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(spec).map(({ label }) => label), [
+    'Wiring', 'Responsibility', 'Responsibility', 'Programming', 'Closeout', 'Closeout', 'Documents', 'Programming'
+  ]);
+});
+
+test('includes factory equipment integration and keeps list scope local', () => {
+  const equipment = { specification: { number: '23 74 13', title: 'PACKAGED ROOFTOP UNITS' }, text: [
+    'A. Provide BACnet/IP communication cards.',
+    'B. Provide a stainless steel drain pan.',
+    '1.04 BAS SUBMITTALS',
+    'A. Submit wiring diagrams and product data.',
+    '1.05 MECHANICAL SUBMITTALS',
+    'A. Submit product data for duct insulation.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(equipment).map(({ label }) => label), ['Integration', 'Documents']);
+});
+
+test('keeps a measurable warranty clause without borrowing the heading for later articles', () => {
+  const spec = { specification: { number: '23 09 23', title: 'DIRECT DIGITAL CONTROL' }, text: [
+    '1.07 WARRANTY', 'A. Two years from acceptance, including 24 months of support.',
+    '1.08 OTHER REQUIREMENTS', 'A. Provide 2 copies of the contract.',
+    '1.09 EXECUTION', 'A. Interlock the AHU with the fire alarm shutdown relay.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(spec).map(({ label }) => label), ['Closeout', 'Integration']);
 });

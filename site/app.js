@@ -9,7 +9,7 @@
   // Regex extractors
   const { EQUIPMENT_TAG_RE, buildTakeoff, csvCell } = HvacControlsTakeoff;
   const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
-  const { documentRole, identifySpecifications, precedingRequirement, compareRequirements } = HvacSpecReview;
+  const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
   const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b/gi;
   const CSI_DIV23_RE = /\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b/gi;
@@ -591,38 +591,31 @@
       byPage.get(page).push(request);
     };
     for (const result of results) {
+      const spec = result.specification;
+      if (spec) {
+        if (!result.bidNotes.length) continue;
+        const number = spec.number;
+        const key = result.sourceFile + '|' + number;
+        if (!specSections.has(key)) {
+          const title = number ? [number, spec.title].filter(Boolean).join(' ') : result.sourceFile.replace(/\.pdf$/i, '');
+          specSections.set(key, { title, number, notes: new Map() });
+        }
+        const section = specSections.get(key);
+        for (const raw of result.bidNotes) {
+          const dedup = raw.excerpt.toUpperCase().replace(/[.;]$/, '');
+          if (section.notes.has(dedup)) continue;
+          const note = { ...raw, pageNumber: result.pageNumber };
+          section.notes.set(dedup, note);
+          add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
+        }
+        continue;
+      }
       const topics = new Map();
       for (const note of result.bidNotes) {
         const preferred = note.label === 'Conduit' && /\b(?:EMT|CONDUITS?|RACEWAYS?)\b/i.test(note.phrase);
         if (!topics.has(note.title) || (preferred && !topics.get(note.title).preferred)) {
           topics.set(note.title, { ...note, preferred, pageNumber: result.pageNumber });
         }
-      }
-      const spec = result.specification;
-      if (spec) {
-        const number = spec.number || 'Other specifications';
-        const key = result.sourceFile + '|' + number;
-        if (!specSections.has(key)) {
-          const section = {
-            title: spec.title ? number + ' ' + spec.title : number, pageNumber: result.pageNumber, notes: [], parts: []
-          };
-          specSections.set(key, section);
-          if (spec.heading) add(result.pageNumber, { phrase: spec.heading, subject: 'Specifications', target: section });
-        }
-        const section = specSections.get(key);
-        for (const heading of spec.partHeadings) {
-          if (section.parts.some((part) => part.heading === heading)) continue;
-          const part = { heading, pageNumber: result.pageNumber };
-          section.parts.push(part);
-          add(result.pageNumber, { phrase: heading, subject: 'Specification part', target: part });
-        }
-        for (const raw of result.bidNotes) {
-          const note = { ...raw, pageNumber: result.pageNumber };
-          if (section.notes.some((item) => item.excerpt === note.excerpt && item.title === note.title)) continue;
-          section.notes.push(note);
-          add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
-        }
-        continue;
       }
       for (const note of topics.values()) {
         if (!notesByTopic.has(note.title)) notesByTopic.set(note.title, []);
@@ -685,15 +678,14 @@
         const specNumber = result.specification?.number;
         result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : specNumber.startsWith('23 ') ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
-        result.bidNotes = result.categories.includes('sheet_index') ? [] :
-          scanBidNotes(result.text, result.mechanical || Boolean(result.specification?.number.startsWith('25 ')),
-            Boolean(result.specification), precedingRequirement(results[i - 1], result));
+        result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
+          result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical);
         const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
         result.inferredTags = result.tags.filter((tag) => !exact.has(tag));
       }
-      const takeoff = buildTakeoff(results);
+      const takeoff = buildTakeoff(results.filter((page) => !page.specification));
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
         row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
       const { byPage, notesByTopic, specifications } = collectBookmarkEvidence(results, takeoff);
@@ -834,26 +826,19 @@
       title: bookmarkLabel(result), page: result.pageNumber
     }));
     const specs = [...specifications.sections].sort((a, b) => {
-      const rank = (entry) => /^(?:23|25) /.test(entry.title) ? 0 : 1;
-      return rank(a) - rank(b) || a.pageNumber - b.pageNumber;
+      const rank = (entry) => /^(?:23 09|25 )/.test(entry.number) ? 0 : 1;
+      return rank(a) - rank(b) || a.notes.values().next().value.pageNumber - b.notes.values().next().value.pageNumber;
     }).map((section) => {
-      const parts = section.parts.map((part) => ({
-        title: shortLabel(part.heading), page: part.pageNumber, view: bookmarkViews.get(part)
-      }));
-      const topics = [...Map.groupBy(section.notes, (note) => note.title)].map(([title, notes]) => ({
+      const topics = [...Map.groupBy(section.notes.values(), (note) => note.title)].map(([title, notes]) => ({
         title, collapsed: true,
         children: notes.map((note) => ({
-          title: shortLabel(note.phrase), page: note.pageNumber, view: bookmarkViews.get(note)
+          title: shortLabel(note.excerpt, 72), page: note.pageNumber, view: bookmarkViews.get(note)
         }))
       }));
-      const children = [...parts, ...topics];
-      return {
-        title: shortLabel(section.title), page: section.pageNumber, view: bookmarkViews.get(section),
-        ...(children.length ? { children, collapsed: true } : {})
-      };
+      return { title: shortLabel(section.title), children: topics, collapsed: true };
     });
     if (mechanical.length) sections.push({ title: 'Mechanical Sheets', collapsed: true, children: mechanical });
-    if (specs.length) sections.push({ title: 'Specifications', collapsed: true, children: specs });
+    if (specs.length) sections.push({ title: 'Controls Specification Review', collapsed: true, children: specs });
     if (index.length === 1) {
       sections.push({ title: 'Drawing Index', page: index[0].pageNumber });
     } else if (index.length > 1) {
