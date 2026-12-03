@@ -11,8 +11,6 @@
   const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
-  const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|ESP|WC|IN\.?\s*W\.?G\.?|FLA|MCA|MOP)\b/gi;
-  const CSI_DIV23_RE = /\b(?:SECTION\s+)?(23\s?\d{2}\s?\d{2}(?:\.\d{2})?)\b/gi;
   const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDESXFG]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
   const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
   const INDEX_ROW_RE = new RegExp(String.raw`^(${SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$`, 'i');
@@ -40,7 +38,7 @@
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
-    'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
+    'exportGroup', 'outputName', 'resultSummary', 'equipmentSummary', 'resultWarning', 'bidReviewHint',
     'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -48,49 +46,8 @@
     return (str || '').replace(/[^\x20-\x7E]/g, ' ').trim();
   }
 
-  function extractEntities(text) {
-    const uniq = (re, grp = 0) => {
-      const s = new Set();
-      let m;
-      const r = new RegExp(re.source, re.flags);
-      while ((m = r.exec(text)) !== null) {
-        const v = (m[grp] || m[0]).replace(/\s+/g, ' ').trim().toUpperCase();
-        if (v) s.add(v);
-      }
-      return Array.from(s).sort();
-    };
-    return {
-      tags: uniq(EQUIPMENT_TAG_RE, 0),
-      capacities: uniq(CAPACITY_RE, 0),
-      csi: uniq(CSI_DIV23_RE, 1)
-    };
-  }
-
-  function classifyFontTier(pt) {
-    if (pt >= 18) return 'title';
-    if (pt >= 12) return 'heading';
-    if (pt >= 7) return 'callout';
-    return 'fine';
-  }
-
-  function analyzeStructure(lines, canvasH, pageH) {
-    const scaleY = pageH / Math.max(1, canvasH);
-    const fontLines = [];
-    const scheduleLines = [];
-
-    for (const ln of (lines || [])) {
-      const txt = (ln.text || '').trim();
-      if (!txt || !ln.bbox) continue;
-      const hPt = Math.max(4, (ln.bbox.y1 - ln.bbox.y0) * scaleY);
-      const tier = classifyFontTier(hPt);
-
-      fontLines.push({ text: txt, fontPt: Number(hPt.toFixed(1)), tier });
-      if (/\b(SCHEDULE|CFM|GPM|TONS?|MBH|ESP|HP|AHU-\d|RTU-\d|VAV-\d|EF-\d)\b/i.test(txt)) {
-        scheduleLines.push(txt);
-      }
-    }
-
-    return { fontLines, scheduleLines };
+  function extractTags(text) {
+    return [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => match[0].toUpperCase()))].sort();
   }
 
   const TITLE_CATEGORIES = [
@@ -217,7 +174,6 @@
       let sheet = field?.number || nativeLabel || (!spatialSet ? identifySheet(lines, result.titleBlockLines, '', index) : '');
       result.sheets = [];
       result.categories = [];
-      result.isAnyDiagram = false;
       result.indexPage = null;
       result.indexRows = [];
       result.inferredTitle = '';
@@ -271,7 +227,6 @@
       }
       if (sheet) result.sheets = [sheet];
       if (!result.categories.length) result.categories = ['unclassified'];
-      result.isAnyDiagram = result.categories.some((c) => c === 'diagram' || c === 'control_diagram');
     }
 
     const matches = new Map();
@@ -703,11 +658,8 @@
           const annot = existingAnnotations.lookup(i);
           const name = annot?.get?.(PDFName.of('NM'))?.decodeText?.();
           const author = annot?.get?.(PDFName.of('T'))?.decodeText?.();
-          const subject = annot?.get?.(PDFName.of('Subj'))?.decodeText?.();
-          const oldHighlight = /^HVAC OCR Studio p\d+ /.test(name || '') &&
-            (subject === 'Bookmark reference' || /^HVAC OCR Studio p\d+ bid note /.test(name));
           const highlight = annot?.get?.(PDFName.of('Subtype')) === PDFName.of('Highlight');
-          if (highlight && author === 'HVAC OCR Studio' && (oldHighlight || name?.startsWith('HVAC OCR Studio evidence '))) {
+          if (highlight && author === 'HVAC OCR Studio' && name?.startsWith('HVAC OCR Studio evidence ')) {
             existingAnnotations.remove(i);
           } else if (name) {
             existingNames.add(name);
@@ -870,58 +822,12 @@
     let rootRef = pdf.catalog.get(outlines);
     let root = pdf.catalog.lookupMaybe(outlines, PDFDict);
     if (root) {
-      const titleKey = PDFName.of('Title');
-      const titleOf = (item) => item.get(titleKey)?.decodeText?.() || '';
-      const childrenOf = (parent) => {
-        const items = [];
-        const seen = new Set();
-        for (let ref = parent.get(first); ref instanceof PDFRef && !seen.has(ref);) {
-          seen.add(ref);
-          const item = ctx.lookupMaybe(ref, PDFDict);
-          if (!item) break;
-          items.push(item);
-          ref = item.get(next);
-        }
-        return items;
-      };
-      const studioMarkup = pages.some((page) => {
-        const annots = page.node.Annots();
-        if (!annots) return false;
-        for (let i = 0; i < annots.size(); i++) {
-          if (annots.lookup(i)?.get?.(PDFName.of('NM'))?.decodeText?.()?.startsWith('HVAC OCR Studio ')) return true;
-        }
-        return false;
-      });
-      // Old exports had no outline marker. Recognize their distinctive tree shapes.
-      const legacyRef = /(?:^|\s\()PDF p\. \d+\)? · /;
-      const legacySheet = /^\[[A-Z][A-Z0-9\s.–-]*\] .+ \(p\.\d+\)$/i;
-      const legacyGroups = new Set(['Drawing Index', 'Drawing Sheets', 'Floor Plans', 'Schedules',
-        'Control Diagrams', 'Sequence of Operations', 'All Diagrams & Schematics', 'Details', 'General Notes & Legends']);
-      const onLeaves = (parent, predicate) => {
-        const leaves = childrenOf(parent);
-        return leaves.length > 0 && leaves.every((leaf) => !leaf.has(first) && predicate(titleOf(leaf)));
-      };
-      const isOldTakeoff = (item) => {
-        const groups = childrenOf(item);
-        return titleOf(item) === 'Controls Takeoff' && groups.length > 0 && groups.every((group) =>
-          Object.values(HvacControlsTakeoff.kinds).includes(titleOf(group)) && onLeaves(group, (title) => legacyRef.test(title)));
-      };
-      const isOldCrossReference = (item) => {
-        const tags = childrenOf(item);
-        return titleOf(item) === 'Equipment Cross-Reference' && tags.length > 0 && tags.every((group) =>
-          /^[A-Z]{1,6}-\d{1,4}[A-Z]?$/.test(titleOf(group)) && onLeaves(group, (title) => /\s\(p\.\d+\)$/.test(title)));
-      };
-      const previousItems = childrenOf(root);
-      const hasLegacySuite = studioMarkup && previousItems.some(isOldCrossReference) &&
-        previousItems.some((item) => titleOf(item) === 'Drawing Sheets' && onLeaves(item, (title) => legacySheet.test(title)));
       // Refresh generated outlines when a prepared PDF is run through Studio again.
       for (let ref = root.get(first); ref instanceof PDFRef;) {
         const item = ctx.lookupMaybe(ref, PDFDict);
         if (!item) break;
         const following = item.get(next);
-        const legacy = studioMarkup && (isOldTakeoff(item) || (hasLegacySuite &&
-          (isOldCrossReference(item) || (legacyGroups.has(titleOf(item)) && onLeaves(item, (title) => legacySheet.test(title))))));
-        if (item.has(generatedMarker) || item.has(bidReviewMarker) || legacy) {
+        if (item.has(generatedMarker) || item.has(bidReviewMarker)) {
           const previous = item.get(prev);
           const link = (dict, key, value) => value ? dict.set(key, value) : dict.delete(key);
           if (previous) link(ctx.lookup(previous, PDFDict), next, following);
@@ -1029,14 +935,12 @@
       const viewport = page.getViewport({ scale: 1 });
       const { items } = await page.getTextContent();
       const nativeText = items.map((it) => it.str + (it.hasEOL ? '\n' : ' ')).join('').trim();
-      const nativeLines = items.filter((it) => it.str.trim()).map((it) => {
+      const nativeEdges = items.filter((it) => {
+        if (!it.str.trim()) return false;
         const [x, y] = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
-        return { text: it.str, bbox: { x0: x, y0: y - it.height, y1: y } };
-      });
-      const nativeEdges = nativeLines.filter(({ bbox, text }) =>
-        isTitleBlockPoint(bbox.x0, bbox.y1, viewport.width, viewport.height) || sheetCandidate(text.trim())?.rank === 3
-      );
-      const info = { pageNum, pageW: viewport.width, pageH: viewport.height, nativeText, nativeLines, nativeEdges };
+        return isTitleBlockPoint(x, y, viewport.width, viewport.height) || sheetCandidate(it.str.trim())?.rank === 3;
+      }).map((it) => ({ text: it.str }));
+      const info = { pageNum, pageW: viewport.width, pageH: viewport.height, nativeText, nativeEdges };
       if (!HvacOcrPreflight.hasUsableText(nativeText)) {
         const operators = await page.getOperatorList();
         if (HvacOcrPreflight.hasDrawingContent(operators, pdfjsLib.OPS, viewport.width * viewport.height)) {
@@ -1052,18 +956,13 @@
 
   function pageResult(info, pageLabel) {
     let finalText = info.nativeText;
-    let lines = info.nativeLines;
     const { ocr } = info;
     if (ocr?.selected.length) {
       const recognized = ocr.selected.map((line) => line.text).join('\n');
       const hasNative = info.nativeText && !info.nativeText.split('\n').every((line) => recognized.includes(line));
       finalText = hasNative ? info.nativeText + '\n' + recognized : recognized;
-      lines = ocr.selected;
     }
-    const entities = extractEntities(finalText);
-    const textHeight = ocr?.selected.length ? ocr.viewport.height : info.pageH;
-    const struct = analyzeStructure(lines, textHeight, info.pageH);
-    struct.titleBlockLines = [...new Set([
+    const titleBlockLines = [...new Set([
       ...(ocr?.edges.map((line) => line.text) || []), ...info.nativeEdges.map((line) => line.text)
     ])];
     return {
@@ -1073,8 +972,8 @@
       ocrWarning: ocr && !ocr.selected.length ? 'Browser OCR did not recognize text on this page.' : '',
       ocrApplied: Boolean(ocr?.selected.length),
       text: finalText,
-      ...entities,
-      ...struct
+      tags: extractTags(finalText),
+      titleBlockLines
     };
   }
 
@@ -1250,6 +1149,10 @@
     const warnings = [];
     if (review) warnings.push(`${formatCount(review, 'index entry needs', 'index entries need')} review. See the JSON report.`);
     if (blank) warnings.push(`No text detected on ${formatCount(blank, 'page')}.`);
+    el.equipmentSummary.textContent = output.takeoff.summary.length
+      ? 'Equipment on controls sources: ' + output.takeoff.summary.map(({ family, count }) => `${count} ${family}`).join(' · ')
+      : '';
+    el.equipmentSummary.hidden = !output.takeoff.summary.length;
     el.resultWarning.textContent = warnings.join(' ');
     el.resultWarning.hidden = !warnings.length;
     el.progressStrip.hidden = true;
@@ -1561,6 +1464,7 @@
       source_file: state.fileName,
       specifications_file: state.specificationsFile,
       source_documents: state.sources,
+      equipment_summary: state.takeoff?.summary || [],
       possible_discrepancies: state.specifications?.differences || [],
       unlocated_spec_requirements: state.specifications?.unlocated || [],
       total_pages: state.results.length,
@@ -1569,7 +1473,6 @@
         floorplans: state.results.filter((r) => r.categories.includes('floorplan')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),
         control_diagrams: state.results.filter((r) => r.categories.includes('control_diagram')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),
         sequence_of_operations: state.results.filter((r) => r.categories.includes('sequence_of_ops')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),
-        all_diagrams: state.results.filter((r) => r.isAnyDiagram).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle })),
         schedules: state.results.filter((r) => r.categories.includes('schedule')).map((r) => ({ page: r.pageNumber, sheets: r.sheets, title: r.inferredTitle }))
       },
       pages: state.results

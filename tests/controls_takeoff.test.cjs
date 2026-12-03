@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../site/controls-takeoff.js');
-const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell } = globalThis.HvacControlsTakeoff;
+const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell, scheduleData } = globalThis.HvacControlsTakeoff;
 
 const drawing = (number, sheet, title, text, tags = [], categories = [], source = 'sheet_index') => ({
   pageNumber: number, sheets: [sheet], inferredTitle: title, text, tags, categories, classificationSource: source
@@ -42,10 +42,10 @@ test('keeps supported tags and their estimating evidence, while flags may cite o
   ]);
   assert.deepEqual(report.rows.map((row) => row[0]).sort(), ['AHU-01', 'DOAS-01', 'FPVAV-02']);
   const ahu = report.rows.find((row) => row[0] === 'AHU-01');
-  assert.equal(ahu[1], 'M-601 (PDF p. 7)');
-  assert.equal(ahu[4], 'M-701 (PDF p. 10)');
-  assert.match(ahu[5], /AHU-1.*MD101/);
-  assert.deepEqual(ahu.slice(6), ['', '']);
+  assert.equal(ahu[3], 'M-601 (PDF p. 7)');
+  assert.equal(ahu[6], 'M-701 (PDF p. 10)');
+  assert.match(ahu[7], /AHU-1.*MD101/);
+  assert.deepEqual(ahu.slice(8), ['', '']);
   assert.ok(report.rows.every((row) => row.length === report.headers.length));
   assert.deepEqual(report.reviewGroups, [
     { title: 'Check tag variants', items: [
@@ -72,9 +72,9 @@ test('labels possible typical and OCR matches, with no new rows for implied tags
     { ...drawing(7, 'M-706', 'CONTROL DIAGRAMS', '', ['VAV-01']), inferredTags: ['VAV-01'] }
   ]);
   assert.deepEqual(report.rows.map((row) => row[0]), ['AHU-01', 'VAV-01']);
-  assert.equal(report.rows[0][2], '');
-  assert.equal(report.rows[1][2], 'OCR match, verify: M-706 (PDF p. 7); Typical, verify: M-701 (PDF p. 2)');
-  assert.equal(report.rows[1][4], 'M-702 (PDF p. 3)');
+  assert.equal(report.rows[0][4], '');
+  assert.equal(report.rows[1][4], 'OCR match, verify: M-706 (PDF p. 7); Typical, verify: M-701 (PDF p. 2)');
+  assert.equal(report.rows[1][6], 'M-702 (PDF p. 3)');
   assert.equal(report.reviewGroups.length, 0);
 });
 
@@ -83,8 +83,8 @@ test('merges the same review issue by sheet and skips schedule checks for contro
     drawing(1, 'M-701', 'CONTROL DIAGRAM', '', ['AHU-01', 'VAV-01', 'VFD-01']),
     { ...drawing(2, 'M-601', 'EQUIPMENT SCHEDULE', '', ['AHU-01'], ['schedule']), inferredTags: ['AHU-01'] }
   ]);
-  assert.match(report.rows[0][5], /No exact schedule match.*M-701/);
-  assert.equal(report.rows.find((row) => row[0] === 'VFD-01')[5], '');
+  assert.match(report.rows[0][7], /No exact schedule match.*M-701/);
+  assert.equal(report.rows.find((row) => row[0] === 'VFD-01')[7], '');
   assert.deepEqual(report.reviewGroups[0].items, [
     { page: 'M-701 (PDF p. 1)', pageNumber: 1, tags: ['AHU-01', 'VAV-01'] }
   ]);
@@ -94,4 +94,18 @@ test('extracts controls families and escapes spreadsheet formulas', () => {
   assert.deepEqual('HWP-01 DDCP-01 FPVAV-02 CV-01 CD-02 WRH-02'.match(EQUIPMENT_TAG_RE),
     ['HWP-01','DDCP-01','FPVAV-02','CV-01','CD-02','WRH-02']);
   assert.equal(csvCell(' =A1'), '"\' =A1"');
+});
+
+test('reads ratings from the schedule row and summarizes equipment by type', () => {
+  const schedule = drawing(2, 'M-601', 'MECHANICAL EQUIPMENT SCHEDULE', [
+    'AHU-1    AIR HANDLER  4500 CFM  2.5 IN.WG  45 GPM  10 HP',
+    'AHU-10   AIR HANDLER  9000 CFM  20 HP',
+    'VAV-101  VAV TERMINAL  650 CFM',
+    'VAV-102  VAV TERMINAL  850 CFM'
+  ].join('\n'), ['AHU-1', 'AHU-10', 'VAV-101', 'VAV-102'], ['schedule']);
+  assert.equal(scheduleData(schedule.text, 'AHU-1'), '4500 CFM; 2.5 IN.WG; 45 GPM; 10 HP');
+  const report = buildTakeoff([schedule]);
+  const ahu = report.rows.find((row) => row[0] === 'AHU-1');
+  assert.deepEqual(ahu.slice(0, 3), ['AHU-1', 'AHU', '4500 CFM; 2.5 IN.WG; 45 GPM; 10 HP']);
+  assert.deepEqual(report.summary, [{ family: 'AHU', count: 2 }, { family: 'VAV', count: 2 }]);
 });

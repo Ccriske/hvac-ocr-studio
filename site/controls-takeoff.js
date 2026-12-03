@@ -33,8 +33,9 @@
     scope: 'Confirm existing and demolition scope',
     schedule: 'Check missing schedule evidence'
   };
+  const CAPACITY_RE = /\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:CFM|GPM|MBH|BTUH|BTU\/H|TONS?|HP|KW|IN\.?\s*W\.?[CG]\.?|FLA|MCA|MOP)\b/gi;
   const estimateHeaders = [
-    'Equipment tag', 'Schedules', 'Control schematics', 'Sequences of operation',
+    'Equipment tag', 'Type', 'Schedule data (verify)', 'Schedules', 'Control schematics', 'Sequences of operation',
     'Points lists', 'Review', 'Verified quantity', 'BidTracer system or assembly'
   ];
 
@@ -85,6 +86,17 @@
     return evidence;
   }
 
+  // Ratings printed on the same schedule row as the tag, e.g. "4500 CFM; 10 HP".
+  function scheduleData(text, tag) {
+    const pattern = new RegExp('(?<![\\w-])' + tag.replace(/-/, '\\s*-\\s*') + '(?![\\w])', 'i');
+    const values = [];
+    for (const line of text.split(/\r?\n/)) {
+      if (!pattern.test(line)) continue;
+      for (const [value] of line.matchAll(CAPACITY_RE)) values.push(value.replace(/\s+/g, ' ').toUpperCase());
+    }
+    return [...new Set(values)].join('; ');
+  }
+
   function pageReference(result) {
     return result.sheets[0] ? `${result.sheets[0]} (PDF p. ${result.pageNumber})` : `PDF p. ${result.pageNumber}`;
   }
@@ -118,7 +130,7 @@
         if (!equipment.has(tag)) equipment.set(tag, []);
         equipment.get(tag).push({
           page, pageNumber: result.pageNumber, existing: existingTags.has(tag), demolition, kinds,
-          inferred: result.inferredTags?.includes(tag) || false
+          inferred: result.inferredTags?.includes(tag) || false, text: result.text
         });
         const key = tag.replace(/-0+(?=\d)/, '-');
         if (!variations.has(key)) variations.set(key, new Set());
@@ -127,6 +139,7 @@
     }
 
     const rows = [];
+    const counts = new Map();
     const addReview = (kind, tag, refs) => {
       if (!reviewByKind.has(kind)) reviewByKind.set(kind, new Map());
       const pages = reviewByKind.get(kind);
@@ -172,8 +185,14 @@
         review.push(`No exact schedule match. Check the tag at ${source.page}.`);
         addReview('schedule', tag, [source]);
       }
-      rows.push([tag, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
+      const family = tag.split('-')[0];
+      const ratings = [...new Set(evidence.filter((ref) => ref.kinds.includes('schedule') && !ref.inferred)
+        .map((ref) => scheduleData(ref.text, tag)).filter(Boolean))].join(' | ');
+      counts.set(family, (counts.get(family) || 0) + 1);
+      rows.push([tag, family, ratings, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
     }
+    const summary = [...counts].map(([family, count]) => ({ family, count }))
+      .sort((a, b) => b.count - a.count || a.family.localeCompare(b.family));
 
     const reviewGroups = Object.entries(reviewTitles).flatMap(([kind, title]) => {
       const pages = reviewByKind.get(kind);
@@ -182,7 +201,7 @@
         .map((item) => ({ ...item, tags: [...item.tags] }));
       return [{ title, items }];
     });
-    return { references, rows, headers: estimateHeaders, reviewGroups };
+    return { references, rows, headers: estimateHeaders, reviewGroups, summary };
   }
 
   function csvCell(value) {
@@ -191,5 +210,5 @@
     return `"${safe.replace(/"/g, '""')}"`;
   }
 
-  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell };
+  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
 })(globalThis);

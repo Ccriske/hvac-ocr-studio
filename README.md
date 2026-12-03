@@ -29,7 +29,7 @@ In Bluebeam, expand **Controls Takeoff** for source pages grouped by control sch
 
 **Bid Review** links to trade responsibility, conduit and wiring, integration, and closeout notes. It scans the full PDF, including electrical notes with controls context, and highlights the matching phrase when it can locate it accurately. It also groups possible tag variants, existing or demolition scope, and missing exact schedule matches. The takeoff CSV carries the equipment review notes, and the JSON report carries excerpts from the document-wide scan. Confirm the full requirement and scope on the source sheet.
 
-Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
+Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. **Type** holds the equipment family (AHU, VAV, EF…) for pivoting counts. **Schedule data (verify)** lists ratings such as CFM, GPM, HP, and tons printed on the tag’s schedule row. The results screen also shows a count of tagged equipment by type. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
 
 Equipment tags are highlighted when they are evidence for a Bid Review item. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
@@ -59,22 +59,3 @@ The header uses the [EMCOR logo from EMCOR Group’s SEC filing](https://www.sec
 - For local development, run `python -m http.server 8000 --directory site` and open `http://localhost:8000`.
 - Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, and controls takeoff tests.
 
-The Windows desktop app is [archived](archive/desktop/README.md).
-
-## Changes
-
-- **Mechanical bid review** prioritizes mechanical and controls sources, shortens bookmarks, and adds scope-note review and highlights.
-
-- **Bid Review** adds source bookmarks for estimating exceptions and labels typical and OCR-inferred sources in the takeoff CSV.
-
-- **Bluebeam-first OCR** checks the PDF on upload and offers browser OCR for pages that appear to need it.
-
-- **Controls estimating handoff** groups scope references in the PDF and adds a takeoff worksheet with equipment, evidence, and review fields.
-
-- **Web workflow** focuses on choosing a PDF, following progress, and downloading the result for Bluebeam. The desktop build is archived.
-
-- **Linked drawing index and positioned sheet IDs** match printed rows and title-block fields, link confident matches, and flag ambiguous rows.
-
-- **Title-block recognition and automatic highlights** expanded the layouts Studio checks and made editable PDF highlights part of each export.
-- **Drawing index classification** added index-based sheet identification, an Unclassified view, and more focused bookmark groups. [PR #2](https://github.com/Ccriske/hvac-ocr-studio/pull/2)
-- **PDF export and Revu workflow** preserved original bookmarks and links, improved rotated text alignment and cancellation, and added existing-text mode. [PR #1](https://github.com/Ccriske/hvac-ocr-studio/pull/1)
