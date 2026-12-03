@@ -83,6 +83,104 @@
     return /[.!?;]$/.test(tail) ? '' : tail.slice(-240);
   }
 
+  const controlsSubject = /\b(?:BAS|BMS|DDC|EMCS|UMCS|HVAC CONTROLS?|TEMPERATURE CONTROLS?|DIRECT DIGITAL CONTROLS?|BUILDING (?:AUTOMATION|MANAGEMENT|CONTROL) SYSTEMS?|(?:CONTROLS?|AUTOMATION) (?:CONTRACTOR|SUBCONTRACTOR|VENDOR))\b/i;
+  const hvacEquipment = /\b(?:HVAC|AHUS?|RTUS?|VAVS?|DOAS|HEAT PUMPS?|CHILLERS?|BOILERS?|AIR HANDL(?:ERS?|ING)|ROOFTOP UNITS?)\b/i;
+  const specifiedValue = /^(?:(?:WARRANTY|TRAINING|DATA RETENTION|TREND INTERVAL|LOGGING INTERVAL)\s*:\s*\d+|(?:BAS )?(?:NETWORK )?PROTOCOL\s*:\s*(?:BACNET|MODBUS|LONWORKS))\b/i;
+  const unrelatedTrade = /\b(?:LIGHTING CONTROLS?|ACCESS CONTROLS?|SECURITY SYSTEMS?|FIRE ALARM|SPRINKLERS?|WELDING|INSULAT(?:E|ION)|PAINT(?:ING)?|DUCT LEAKAGE|PRESSURE TEST(?:ING)? OF PIPING)\b/i;
+  const obligation = /\b(?:SHALL|MUST|REQUIRE[DS]?|ONLY|PERMIT(?:TED)?|PROHIBIT(?:ED)?|PROVIDE|FURNISH|INSTALL|SUPPLY|WIRE|TERMINATE|CONNECT|INTEGRATE|INTERLOCK|HARD[\s-]?WIRE|COORDINATE|SUBMIT|DELIVER|PERFORM|DEMONSTRATE|TEST|CALIBRATE|VERIFY|DOCUMENT|TRAIN|TREND|RETAIN|PROGRAM|CONFIGURE|MAINTAIN|REPLACE|REMOVE|REUSE|INCLUDE|RESPONSIBLE|BY (?:THE )?(?:OWNER|OTHERS|[A-Z][A-Z -]{0,32}(?:CONTRACTOR|VENDOR)))\b/i;
+  const referenceOnly = /^(?:(?:SEE|REFER TO|COMPLY WITH|IN ACCORDANCE WITH)\s+(?:DIVISION|DIV\.?|SECTION)\b|RELATED (?:DOCUMENTS|SECTIONS)\b)/i;
+  const article = /^(?:\d\.\d{1,2}(?:\.\d+)*\s+|PART\s+[123]\b)/i;
+  const listItem = /^(?:[A-Z]|\d{1,3})[.)]\s+/i;
+  const rules = [
+    { title: 'Scope & trade responsibility', label: 'Responsibility',
+      pattern: /\b(?:FURNISH(?:ED)?(?:\s+AND\s+INSTALL(?:ED)?)?\s+BY|INSTALL(?:ED)?\s+BY|(?:BY|UNDER)\s+(?:THE\s+)?(?:OWNER|OTHERS|DIV(?:ISION)?\.?\s+\d+|(?:[A-Z]+[-\s]+){0,4}(?:CONTRACTOR|VENDOR))|(?:FACTORY|OWNER|VENDOR)[-\s]+(?:FURNISHED|WIRED|INSTALLED)|RESPONSIB(?:LE|ILITY)|NOT IN CONTRACT|EXCLU(?:DE[DS]?|SIONS?)|DEMOLISH|REUSE|REPLACE|(?:ACCEPTABLE|APPROVED|SINGLE)\s+MANUFACTURERS?|FACTORY[\s-]+AUTHORI[ZS]ED)\b/i },
+    { title: 'Wiring, conduit & power', label: 'Wiring',
+      pattern: /\b(?:EMT|RACEWAYS?|CONDUITS?|JUNCTION BOX(?:ES)?|(?:LOW[\s-]+VOLTAGE|CONTROL|COMMUNICATIONS?)\s+(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING)|POWER)|PLENUM[\s-]+RATED|SHIELDED CABLE|DEDICATED CIRCUITS?|CONTROL POWER|POWER SUPPL(?:Y|IES)|(?:24|120|208|230|240)\s*(?:V(?:AC|DC)?|VOLTS?))\b/i },
+    { title: 'Integration & network', label: 'Integration',
+      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS(?:\s+(?:TCP|RTU))?|LONWORKS|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTEGRAT(?:E[DS]?|ION)|INTERFACE(?:S)?|NETWORK\s+(?:DROPS?|SWITCHES?|SEGMENTS?)|POINT(?:S)?\s+MAPPING|READ[\s/-]+WRITE|EXISTING FRONT END|(?:CONNECT|TIE)\b[^.;]{0,38}\b(?:TO|INTO)\s+(?:THE\s+)?(?:BAS|BMS|DDC))\b/i },
+    { title: 'Programming & graphics', label: 'Programming',
+      pattern: /\b(?:SEQUENCES? OF OPERATIONS?|SETPOINTS?|OVERRIDES?|ALARMS?|OCCUPANCY SCHEDULES?|FAIL[\s-]+SAFE|FAIL\s+(?:OPEN|CLOSED)|DATA RETENTION|(?:LOGGING|SAMPLING|TREND)\s+INTERVALS?|TREND(?:ING| LOGS?)?|GRAPHICS|DASHBOARDS?|SOFTWARE LICEN[CS](?:ES?|ING)|SUBSCRIPTIONS?|(?:PROGRAM|CONFIGURE|MODULATE|RESET)\b.{0,38}\b(?:CONTROL|TEMPERATURE|PRESSURE|SETPOINT|SCHEDULE)|(?:START|STOP|ENABLE|DISABLE|MODULATE)\b[^.;]{0,34}\b(?:FANS?|PUMPS?|DAMPERS?|VALVES?|COMPRESSORS?))\b/i },
+    { title: 'Testing, training & warranty', label: 'Closeout',
+      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL (?:PERFORMANCE )?TEST(?:S|ING)?|ACCEPTANCE TEST(?:S|ING)?|COMMISSION(?:ING)?|CALIBRAT(?:E|ION)|OPERATOR TRAINING|TRAIN(?:ING)?|WARRANT(?:Y|IES)|(?:SERVICE|SUPPORT) AGREEMENTS?|SEASONAL TEST(?:S|ING)?|TESTING.? ADJUSTING.? AND BALANCING)\b/i },
+    { title: 'Submittals & turnover', label: 'Documents',
+      pattern: /\b(?:SUBMITTALS?|SHOP DRAWINGS?|PRODUCT DATA|POINTS?\s+(?:LISTS?|SCHEDULES?)|RECORD DRAWINGS?|AS[\s-]+BUILTS?|OPERATION AND MAINTENANCE|O&M(?:\s+MANUALS?)?|WIRING DIAGRAMS?|DATABASE BACKUPS?|SOURCE CODE)\b/i },
+    { title: 'Controls devices & installation', label: 'Products',
+      pattern: /\b(?:CONTROLLERS?|SENSORS?|TRANSMITTERS?|ACTUATORS?|CONTROL VALVES?|DAMPER ACTUATORS?|CONTROL PANELS?|ENCLOSURES?|TRANSFORMERS?|RELAYS?|THERMOSTATS?|FLOW METERS?|DIFFERENTIAL PRESSURE SWITCHES?|TAPS?|WELLS?)\b/i }
+  ];
+
+  // Keep estimate requirements independent. A control term in one paragraph
+  // must not cause a neighboring trade's requirement to inherit BAS scope.
+  function specificationClauses(text) {
+    const blocks = [];
+    let block = '';
+    for (const raw of text.replace(/\u00ad/g, '').split(/\r?\n/)) {
+      const line = raw.trim().replace(/\s+/g, ' ');
+      if (!line || sectionAt(line) || sectionFooter.test(line) || /^END OF SECTION\b/i.test(line)) {
+        if (block) blocks.push(block);
+        block = '';
+        continue;
+      }
+      if (block && (article.test(line) || listItem.test(line) || /[.!?;:]$/.test(block))) {
+        blocks.push(block);
+        block = '';
+      }
+      if (article.test(line)) {
+        blocks.push(line);
+        continue;
+      }
+      block += (block ? ' ' : '') + line;
+    }
+    if (block) blocks.push(block);
+    return blocks.flatMap((item) => {
+      const prefix = item.match(listItem)?.[0] || '';
+      return item.slice(prefix.length).split(/(?<=[.!?;])\s+(?=[A-Z])/i)
+        .map((wording, index) => ({ wording, item: Boolean(prefix) && index === 0 }));
+    });
+  }
+
+  function scanControlsSpecification(page, previousContext = '') {
+    const { number, title } = page.specification;
+    const core = /^(?:23 09(?: |$)|25 )/.test(number) && (!title || controlsSubject.test(title) ||
+      /\b(?:CONTROLS?|CONTROL SYSTEMS?|AUTOMATION|SEQUENCE OF OPERATIONS|INSTRUMENTATION)\b/i.test(title));
+    const notes = [];
+    const seen = new Set();
+    let leadIn = '';
+    let articleContext = '';
+    let articleRule;
+    const clauses = specificationClauses(page.text);
+    for (const [index, { wording, item }] of clauses.entries()) {
+      if (article.test(wording)) {
+        leadIn = '';
+        articleContext = controlsSubject.test(wording) ? wording : '';
+        articleRule = rules.find(({ pattern }) => pattern.test(wording));
+        continue;
+      }
+      if (wording.endsWith(':')) {
+        leadIn = controlsSubject.test(wording) || (core && obligation.test(wording)) ? wording : '';
+        continue;
+      }
+      const prior = index === 0 && !item ? previousContext : '';
+      const localControls = controlsSubject.test(wording) ||
+        (!unrelatedTrade.test(wording) && hvacEquipment.test(title + ' ' + wording) &&
+          /\b(?:BACNET|MODBUS|PROVIDE (?:A |AN )?CONTROLS? INTERFACE)\b/i.test(wording)) ||
+        (hvacEquipment.test(wording) && /\b(?:INTERLOCK|HARD[\s-]?WIRE)\b/i.test(wording));
+      const inherited = (item && leadIn) || prior || articleContext;
+      if (!item) leadIn = '';
+      const measured = articleRule && /\b\d+(?:\.\d+)?\s*[- ]?\s*(?:YEARS?|MONTHS?|WEEKS?|DAYS?|HOURS?|MINUTES?|SECONDS?|POINTS?|SESSIONS?|COPIES)\b/i.test(wording);
+      if ((!core && !localControls && !controlsSubject.test(inherited)) ||
+          (!localControls && unrelatedTrade.test(wording)) ||
+          referenceOnly.test(wording) || (!obligation.test(inherited + ' ' + wording) && !specifiedValue.test(wording) && !measured)) continue;
+      const match = rules.find(({ pattern }) => pattern.test(wording)) || (measured ? articleRule : null);
+      if (!match) continue;
+      const key = wording.toUpperCase().replace(/[.;]$/, '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const phrase = wording.length <= 150 ? wording : wording.match(match.pattern)?.[0] || wording.slice(0, 120).replace(/\s+\S*$/, '');
+      notes.push({ title: match.title, label: match.label, phrase, excerpt: wording, ...(prior ? { previousContext: prior } : {}) });
+    }
+    return notes;
+  }
+
   const bas = '(?:BAS|DDC|BUILDING AUTOMATION(?: SYSTEM)?|DIRECT DIGITAL CONTROL(?: SYSTEM)?)';
   const wiringSubject = '(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING))';
   const wiring = new RegExp('\\b' + bas + '\\s+(?:CONTROL\\s+)?' + wiringSubject + '\\b', 'i');
@@ -157,5 +255,5 @@
     return differences;
   }
 
-  root.HvacSpecReview = { documentRole, identifySpecifications, precedingRequirement, compareRequirements };
+  root.HvacSpecReview = { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements };
 })(globalThis);
