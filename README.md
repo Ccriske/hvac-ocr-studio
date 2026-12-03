@@ -4,15 +4,16 @@
 
 ## Process a plan set
 
-1. Choose or drop a PDF. For separate plans and specs, choose the plans as the first PDF and use **Add specifications PDF** for the project manual or cut sheets. You can also use the specifications picker by itself. Select **Prepare PDF**. **Try the sample** runs a synthetic set with a drawing index, schedules, and rotated title blocks.
+1. Drop the plan and specification PDFs into the same area, in any order, or use **Choose PDFs**. Select **Process**. A single plan set, specification volume, or combined PDF works too. Studio checks the content for sheet labels, drawing indexes, and specification sections. If it can’t identify a file, it asks you to choose its type.
 2. Studio checks each page for selectable text. If it recommends OCR, open the original PDF in Revu and use **Document → OCR**. Save the PDF and choose the saved copy in Studio. Use **Run OCR here** to process the flagged pages in your browser. The sample runs its browser OCR automatically.
-3. Select **Download PDF** and open it in Bluebeam Revu. A paired export appends the specification pages after the plans and creates new bookmarks for the appended specs. Original plan bookmarks and drawings are retained. Keep the original specifications PDF for its document-level navigation.
+3. Select **Download PDF** and open it in Bluebeam Revu. Multi-file exports place plan and combined PDFs before separate specifications. The first PDF in the resulting order supplies the original bookmarks. Appended PDFs get Studio bookmarks. Keep the originals for their document-level navigation.
 4. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
 
 ## Open the export in Bluebeam Revu
 
 - Press **Alt+B** to open the Bookmarks panel. Start with **Bid Review** if it’s present. **Controls Takeoff** lists controls source sheets by type. **Mechanical Sheets** collects mechanical drawings. **Specifications** groups spec sections and their relevant requirements, with Divisions 23 and 25 first.
 - Evidence bookmarks open around the highlighted note, tag, or heading when the app can locate the text reliably. Otherwise the bookmark opens the page. In the Markups List, filter to author **HVAC OCR Studio** to find the evidence by subject.
+- The specification scan reads every page and follows continuation pages using section and part headers and footers. Under **Specifications**, look for part bookmarks and highlighted controls requirements grouped by topic, including submittals, products and installation, sequences, wiring, integration, and closeout.
 
 ### Possible plan and spec discrepancies
 
@@ -26,13 +27,7 @@ The comparison checks explicit requirements for BAS wiring in conduit, BAS netwo
 
 In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
 
-**Bid Review** links to trade responsibility, specification references, conduit and wiring, integration, and closeout notes. It recognizes forms such as “Div. 23,” “Division 25,” and “Section 23 09 23,” plus relevant references to Divisions 26, 27, and 28. It scans the full PDF, including electrical notes with controls context, and highlights the matching phrase when it can locate it accurately. It also groups possible tag variants, existing or demolition scope, and missing exact schedule matches. The takeoff CSV carries the equipment review notes, and the JSON report carries excerpts from the document-wide scan. Confirm the full requirement and scope on the source sheet.
-
-### Verify schematic quantities
-
-In Bluebeam, open **Controls Quantity Takeoff**, expand a schematic sheet, and select an equipment or device type. Each blue highlight marks one tag counted on that sheet. **Download quantity CSV** lists the same tags and counts and leaves **Verified quantity** blank for the estimator.
-
-The first pass counts recognizable equipment and device tags once per sheet, including explicit shorthand such as `AHU-01 & -02`. It flags tags seen on multiple sheets and leaves typical multipliers and unlabeled symbols for manual takeoff. If schematic and points-list regions cannot be separated, it limits the count to explicit schematic heading tags and flags the sheet for review. Sheet counts are intended for verification before they are used as bid quantities.
+**Bid Review** links to trade responsibility, conduit and wiring, integration, and closeout notes. It scans the full PDF, including electrical notes with controls context, and highlights the matching phrase when it can locate it accurately. It also groups possible tag variants, existing or demolition scope, and missing exact schedule matches. The takeoff CSV carries the equipment review notes, and the JSON report carries excerpts from the document-wide scan. Confirm the full requirement and scope on the source sheet.
 
 Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
 
