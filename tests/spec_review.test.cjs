@@ -1,7 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../site/spec-review.js');
-const { identifySpecifications, compareRequirements } = globalThis.HvacSpecReview;
+require('../site/bid-review.js');
+const { documentRole, identifySpecifications, precedingRequirement, compareRequirements } = globalThis.HvacSpecReview;
+const { scanBidNotes } = globalThis.HvacBidReview;
 const page = (pageNumber, text, sheets = [], category = '') => ({
   pageNumber, text, sheets, categories: category ? [category] : []
 });
@@ -77,4 +79,39 @@ test('recognizes a wrapped conduit directive on an identified controls sheet', (
   const [difference] = compareRequirements([plan, spec]);
   assert.equal(difference.plans.phrase, 'PROVIDE CONDUIT FOR');
   assert.equal(difference.specifications.sourcePage, 1);
+});
+
+test('detects plans, specifications and combined documents from the page contents', () => {
+  const plans = page(1, 'MECHANICAL FLOOR PLAN\nSHEET M-101');
+  const specs = page(2, '23 09 23 - DIRECT DIGITAL CONTROL\nPART 1 - GENERAL\nSubmit product data.');
+  assert.equal(documentRole([plans], 'beta.pdf'), 'plans');
+  assert.equal(documentRole([specs], 'alpha.pdf'), 'specifications');
+  assert.equal(documentRole([specs, plans], 'package.pdf'), 'combined');
+  assert.equal(documentRole([page(1, 'Unlabeled notes')], 'untitled.pdf'), '');
+});
+
+test('keeps an unmarked continuation until the next drawing or section boundary', () => {
+  const pages = [
+    page(1, 'SECTION 23 09 23\nDIRECT DIGITAL CONTROLS\nPART 2 - PRODUCTS'),
+    page(2, 'Continued from the previous page. Provide factory wiring.'),
+    page(3, 'SHEET M-102\nMECHANICAL FLOOR PLAN')
+  ];
+  identifySpecifications(pages);
+  assert.equal(pages[1].specification.part, 'PART 2 - PRODUCTS');
+  assert.equal(pages[2].specification, undefined);
+});
+
+test('finds distinct spec requirements and keeps context from a continued clause', () => {
+  const pages = [
+    { ...page(1, 'SECTION 23 09 23\nSubmit shop drawings.\nSubmit product data.\nThe BAS contractor shall furnish\n23 09 23 - Page 1'), sourceFile: 'spec.pdf' },
+    { ...page(2, 'duct temperature sensors with adjustable offsets.\nPART 3 EXECUTION\nPerform commissioning tests.'), sourceFile: 'spec.pdf' }
+  ];
+  identifySpecifications(pages, 0);
+  const first = scanBidNotes(pages[0].text, true, true);
+  assert.deepEqual(first.filter(({ label }) => label === 'Documents').map(({ phrase }) => phrase), ['shop drawings', 'product data']);
+  const prior = precedingRequirement(...pages);
+  const next = scanBidNotes(pages[1].text, true, true, prior);
+  assert.ok(next.some(({ phrase, previousContext }) => phrase === 'sensors' && previousContext.includes('shall furnish')));
+  assert.ok(next.some(({ phrase }) => phrase === 'commissioning'));
+  assert.equal(precedingRequirement(pages[0], { ...pages[1], sourceFile: 'another.pdf' }), '');
 });

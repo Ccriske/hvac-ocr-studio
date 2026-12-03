@@ -1,33 +1,86 @@
 (function (root) {
   'use strict';
 
-  const number = '(\\d{2}\\s*\\d{2}\\s*\\d{2}(?:\\.\\d{2,4})?)';
+  const number = '(\\d{2}[ \\t-]*\\d{2}[ \\t-]*\\d{2}(?:\\.\\d{2,4})?)';
   const sectionHeader = new RegExp('^SECTION\\s+' + number + '(?=\\s|[-–—:]|$)', 'i');
-  const sectionFooter = new RegExp('^(?:SECTION\\s+)?' + number + '\\s*(?:[-–—]\\s*)?PAGE\\s+\\d+', 'i');
-  const sectionKey = (value) => value.replace(/\s/g, '').replace(/^(\d{2})(\d{2})(\d{2})/, '$1 $2 $3');
+  const titledSection = new RegExp('^' + number + '\\s*[-–—:]\\s*(?=[A-Z])', 'i');
+  const sectionFooter = new RegExp('^(?:SECTION\\s+)?' + number + '\\s*(?:[-–—]\\s*)?(?:PAGE\\s+)?\\d{1,4}(?:\\s+OF\\s+\\d{1,4})?$', 'i');
+  const sectionKey = (value) => value.replace(/[\s-]/g, '').replace(/^(\d{2})(\d{2})(\d{2})/, '$1 $2 $3');
+  const contents = /^(?:TABLE OF CONTENTS|PROJECT MANUAL CONTENTS|SPECIFICATION INDEX)\b/i;
+  const partHeading = /^(?:PART\s+([123])\s*(?:[-–—:.]\s*)?(GENERAL|PRODUCTS|EXECUTION)\b)/i;
+  const sheetId = /^(?:[AGCSTELPFIHM]|M[A-Z]{1,2}|H[MV]|A[DS]|E[DLPS]|FP|PL)[ -]?\d{1,4}(?:\.\d+)?[A-Z]?$/i;
+  const cleanLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const sectionAt = (line) => line.match(sectionHeader) || line.match(titledSection);
+
+  function drawingEvidence(page, lines) {
+    const edges = [...(page.titleBlockLines || []), ...lines.slice(0, 10), ...lines.slice(-16)];
+    return sheetId.test(page.pageLabel || '') || edges.some((line) =>
+      /^(?:SHEET|DRAWING)\s+(?:ID|NO\.?|NUMBER)\b/i.test(line) ||
+      (/^(?:SHEET|DRAWING)\s+/i.test(line) && sheetId.test(line.replace(/^(?:SHEET|DRAWING)\s+/i, ''))) ||
+      /^(?:(?:MECHANICAL|HVAC|PROJECT)\s+)?(?:DRAWING|SHEET)\s+(?:INDEX|LIST)\b/i.test(line) ||
+      /^(?:[A-Z]{1,3}[ -]?\d{2,4}\s+)?(?:MECHANICAL|HVAC)\s+(?:FLOOR PLAN|SCHEDULE|CONTROL (?:DIAGRAM|SCHEMATIC))\b/i.test(line) ||
+      sheetId.test(line));
+  }
+
+  function documentRole(pages, filename) {
+    let spec = false;
+    let plans = false;
+    const probes = pages.map((page) => ({ ...page }));
+    identifySpecifications(probes);
+    for (const page of probes) {
+      const lines = cleanLines(page.text);
+      if (page.specification || lines.slice(0, 10).some((line) => /^(?:PROJECT MANUAL|TECHNICAL SPECIFICATIONS)\b/i.test(line))) spec = true;
+      if (!page.specification && drawingEvidence(page, lines)) plans = true;
+    }
+    if (spec && plans) return 'combined';
+    if (spec) return 'specifications';
+    if (plans) return 'plans';
+    const name = filename.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ');
+    spec = /\b(?:specs?|specifications?|project manual|product data|cut sheets?)\b/i.test(name);
+    plans = /\b(?:plans?|drawings?|sheet set)\b/i.test(name);
+    if (spec !== plans) return spec ? 'specifications' : 'plans';
+    return '';
+  }
 
   function identifySpecifications(pages, planPageCount) {
     let current;
     for (const page of pages) {
       const separate = planPageCount !== undefined && page.pageNumber > planPageCount;
-      const lines = page.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const lines = cleanLines(page.text);
       const top = lines.slice(0, 10);
-      const toc = top.some((line) => /^(?:TABLE OF CONTENTS|PROJECT MANUAL CONTENTS|SPECIFICATION INDEX)\b/i.test(line)) ||
-        new Set(top.map((line) => line.match(sectionHeader)?.[1]).filter(Boolean)).size > 1;
+      const toc = top.some((line) => contents.test(line)) ||
+        new Set(top.map((line) => sectionAt(line)?.[1]).filter(Boolean)).size > 1;
       const footer = lines.slice(-6).find((line) => sectionFooter.test(line))?.match(sectionFooter);
-      const headerIndex = toc ? -1 : top.findIndex((line) => sectionHeader.test(line) && !sectionFooter.test(line));
-      const header = top[headerIndex]?.match(sectionHeader);
-      if (toc || (!separate && !header && !footer && !top.some((line) => /^(?:PART\s+[123]\b|\d\.\d{1,2}\s+[A-Z]|END OF SECTION\b)/i.test(line)))) current = undefined;
+      const headerIndex = toc ? -1 : top.findIndex((line) => sectionAt(line) && !sectionFooter.test(line));
+      const header = headerIndex >= 0 ? sectionAt(top[headerIndex]) : null;
+      const parts = lines.filter((line) => partHeading.test(line));
+      if (toc || (!separate && !header && !footer && drawingEvidence(page, lines))) current = undefined;
       if (header || (footer && current?.number !== sectionKey(footer[1]))) {
         const match = header || footer;
         const inline = header ? top[headerIndex].slice(header[0].length).replace(/^[\s:–—-]+/, '') : '';
         const next = header ? top[headerIndex + 1] || '' : '';
         const title = inline || (/^[\p{L}][\p{L}\d &/,()'-]{4,85}$/u.test(next) && !/^(?:PART|SECTION|PAGE)\b/i.test(next) ? next : '');
-        current = { number: sectionKey(match[1]), title };
+        current = { number: sectionKey(match[1]), title, part: '' };
       }
       if (!separate && !current) continue;
-      page.specification = { number: current?.number || '', title: current?.title || '', heading: header?.[0] || '' };
+      if (current && parts.length) current.part = parts.at(-1);
+      page.specification = {
+        number: current?.number || '', title: current?.title || '', heading: header?.[0] || '',
+        part: current?.part || parts.at(-1) || '', partHeadings: parts
+      };
+      if (lines.some((line) => /^END OF SECTION\b/i.test(line))) current = undefined;
     }
+  }
+
+  function precedingRequirement(previous, current) {
+    const spec = current.specification;
+    if (!spec?.number || previous?.sourceFile !== current.sourceFile ||
+        previous?.specification?.number !== spec.number || spec.heading) return '';
+    const next = cleanLines(current.text).find((line) => !sectionFooter.test(line));
+    if (!next || /^(?:\d[\d.]*[.)]?\s|[A-Z][.)]\s|PART\b|SECTION\b)/i.test(next)) return '';
+    const lastLines = cleanLines(previous.text).filter((line) => !sectionFooter.test(line) && !/^PAGE\s+\d+$/i.test(line)).slice(-3);
+    const tail = lastLines.join(' ').split(/(?<=[.!?;])\s+/).at(-1) || '';
+    return /[.!?;]$/.test(tail) ? '' : tail.slice(-240);
   }
 
   const bas = '(?:BAS|DDC|BUILDING AUTOMATION(?: SYSTEM)?|DIRECT DIGITAL CONTROL(?: SYSTEM)?)';
@@ -86,6 +139,7 @@
         if (!values.has(fact.value)) {
           values.set(fact.value, {
             ...fact, pageNumber: page.pageNumber, sourcePage: page.sourcePage || page.pageNumber,
+            sourceFile: page.sourceFile,
             reference: page.specification?.number || page.sheets[0] || 'p. ' + (page.sourcePage || page.pageNumber)
           });
         }
@@ -103,5 +157,5 @@
     return differences;
   }
 
-  root.HvacSpecReview = { identifySpecifications, compareRequirements };
+  root.HvacSpecReview = { documentRole, identifySpecifications, precedingRequirement, compareRequirements };
 })(globalThis);

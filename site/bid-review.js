@@ -19,6 +19,15 @@
     { title: 'Testing & closeout', label: 'Closeout',
       pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL\s+(?:PERFORMANCE\s+)?TEST(?:S|ING)?|ACCEPTANCE\s+TEST(?:S|ING)?|COMMISSION(?:ING)?|TREND(?:ING|S| LOGS?)|GRAPHICS|OPERATOR\s+TRAINING|TRAINING|SUBMITTALS?|AS[\s-]+BUILTS?|WARRANT(?:Y|IES))\b/i }
   ];
+  const specificationTopics = [
+    { title: 'Submittals & documentation', label: 'Documents',
+      pattern: /\b(?:SUBMITTALS?|SHOP DRAWINGS?|PRODUCT DATA|POINTS?\s+(?:LISTS?|SCHEDULES?)|RECORD DRAWINGS?|OPERATION AND MAINTENANCE|WIRING DIAGRAMS?|APPROVED EQUALS?)\b/i },
+    { title: 'Products & installation', label: 'Products',
+      pattern: /\b(?:CONTROLLERS?|SENSORS?|TRANSMITTERS?|ACTUATORS?|CONTROL VALVES?|DAMPER ACTUATORS?|CONTROL PANELS?|ENCLOSURES?|TRANSFORMERS?|MOUNTING|CALIBRAT(?:E|ION)|LICEN[CS]ES?)\b/i },
+    { title: 'Sequences & operation', label: 'Operation',
+      pattern: /\b(?:SEQUENCES? OF OPERATIONS?|SETPOINTS?|OVERRIDES?|ALARM(?:S|ING)?|OCCUPANCY SCHEDULES?|FAIL[\s-]+SAFE|FAIL\s+(?:OPEN|CLOSED)|DATA RETENTION|SAMPLING INTERVALS?)\b/i }
+  ];
+  const specDirective = /\b(?:SUBMIT|DEMONSTRATE|DOCUMENT|TRAIN|PERFORM|TEST|FIELD VERIFY|CALIBRATE|ADJUST|RECORD|LABEL|MOUNT|MAINTAIN|RETENTION)\b/i;
 
   function mechanicalSection(page) {
     if (page.sheets.length || page.categories.includes('sheet_index')) return '';
@@ -78,7 +87,7 @@
     return shortLabel([sheet, title].filter(Boolean).join(' ')) || 'Source sheet';
   }
 
-  function scanBidNotes(text, mechanical) {
+  function scanBidNotes(text, mechanical, detailed = false, previousContext = '') {
     const lines = text.replace(/\u00ad/g, '').split(/\r?\n|(?<=[.!?])\s+(?=[A-Z])/)
       .map((line) => line.replace(/\s+/g, ' ').trim());
     const seen = new Set();
@@ -86,22 +95,25 @@
     for (let i = 0; i < lines.length; i++) {
       if (!lines[i]) continue;
       const continuation = [];
-      for (let j = i + 1; j < Math.min(lines.length, i + 3); j++) {
+      for (let j = i + 1; j < Math.min(lines.length, i + (detailed ? 7 : 3)); j++) {
         const previous = continuation.at(-1) || lines[i];
-        if (!lines[j] || /[.!?;]$/.test(previous) || /^\d{1,3}[.)]\s/.test(lines[j])) break;
+        if (!lines[j] || /[.!?;]$/.test(previous) || /^(?:\d{1,3}[.)]\s|[A-Z][.)]\s|\d\.\d{2}\b|PART\s+[123]\b|END OF SECTION\b)/.test(lines[j])) break;
         continuation.push(lines[j]);
       }
       const joined = [lines[i], ...continuation].join(' ');
-      for (const { title, label, pattern } of topics) {
+      const prior = i === 0 ? previousContext : '';
+      const context = prior ? prior + ' ' + joined : joined;
+      for (const { title, label, pattern } of (detailed ? [...topics, ...specificationTopics] : topics)) {
         const match = joined.match(pattern);
         if (!match) continue;
         const spec = label === 'Specification';
         const own = joined.match(controls);
         const mechanicalSpec = spec && /^(?:23|25)$/.test(match[0].match(/\d{2}/)?.[0]);
-        if (spec ? !specAction.test(joined) && !(mechanicalSpec && own && action.test(joined)) : !action.test(joined)) continue;
-        if (!own && !mechanical && !mechanicalSpec) continue;
+        const obligation = action.test(context) || (detailed && specDirective.test(context));
+        if (spec ? !specAction.test(context) && !(mechanicalSpec && own && obligation) : !obligation) continue;
+        if (!own && !mechanical && !mechanicalSpec && !controls.test(prior)) continue;
         if (spec && !own && !mechanicalSpec && /\b(?:LIGHTING|RECEPTACLES?|FIRE ALARM)\b/i.test(joined)) continue;
-        if (match.index >= lines[i].length && (!own || own.index >= lines[i].length)) continue;
+        if (!prior && match.index >= lines[i].length && (!own || own.index >= lines[i].length)) continue;
         if (!own && label === 'Conduit' && /\b(?:FIRE ALARM|LIGHTING|RECEPTACLES?|UTILIT(?:Y|IES))\b/i.test(joined)) continue;
         if (!own && label === 'Responsibility' && /^NIC$/i.test(match[0])) continue;
         let offset = match.index;
@@ -118,7 +130,7 @@
         if (seen.has(dedup) || seen.has(key)) continue;
         seen.add(dedup);
         seen.add(key);
-        notes.push({ title, label, phrase: match[0], excerpt });
+        notes.push({ title, label, phrase: match[0], excerpt, ...(prior ? { previousContext: prior } : {}) });
       }
     }
     return notes;

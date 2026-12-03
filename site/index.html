@@ -13,7 +13,6 @@
   <script defer src="./bid-review.js"></script>
   <script defer src="./spec-review.js"></script>
   <script defer src="./controls-takeoff.js"></script>
-  <script defer src="./quantity-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -31,21 +30,25 @@
     </div>
 
     <div class="card">
-      <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
-      <input id="specInput" type="file" accept="application/pdf,.pdf" hidden>
+      <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple hidden>
       <section id="choosePane" aria-label="Choose bid documents">
         <div id="dropZone" class="drop-zone">
-          <button id="btnChoose" class="secondary" type="button">Choose plans or spec PDF</button>
-          <p>or drop a PDF here</p>
+          <p>Drop plans and specifications here</p>
+          <button id="btnChoose" class="secondary" type="button">Choose PDFs</button>
         </div>
-        <p id="selectedPdf" class="filename" aria-live="polite" hidden></p>
-        <div class="actions">
-          <button id="btnChooseSpecs" class="secondary" type="button">Add specifications PDF</button>
-          <button id="btnRemoveSpecs" class="text-button" type="button" hidden>Remove specifications</button>
-        </div>
-        <p id="selectedSpecs" class="filename" aria-live="polite" hidden></p>
-        <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Prepare PDF</button></div>
+        <ul id="selectedFiles" class="file-list" aria-label="Selected PDFs" hidden></ul>
+        <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Process</button></div>
         <p class="privacy">Your PDFs stay on this device.</p>
+      </section>
+
+      <section id="typePrompt" aria-labelledby="typePromptHeading" hidden>
+        <h2 id="typePromptHeading" tabindex="-1">Confirm document type</h2>
+        <p class="handoff">Choose a type for the PDFs the app couldn’t identify.</p>
+        <div id="typeChoices" class="type-choices"></div>
+        <div class="actions">
+          <button id="btnConfirmTypes" class="primary" type="button" disabled>Continue</button>
+          <button id="btnCancelTypes" class="secondary" type="button">Back to files</button>
+        </div>
       </section>
 
       <section id="progressStrip" aria-labelledby="progressHeading" hidden>
@@ -74,15 +77,13 @@
         <p id="outputName" class="filename"></p>
         <div class="actions">
           <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
-          <button id="btnDownloadQuantities" class="secondary" type="button" hidden>Download quantity CSV</button>
           <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
-        <p id="quantityHint" class="handoff" hidden>Open <strong>Controls Quantity Takeoff</strong> to verify each count against the blue highlights.</p>
         <div class="auxiliary">
-          <button id="btnNewFile" class="text-button" type="button">Choose another PDF</button>
+          <button id="btnNewFile" class="text-button" type="button">Process another set</button>
           <details class="reports">
             <summary>Review processing details</summary>
             <button id="btnDownloadJson" class="text-button" type="button">Download JSON report</button>
