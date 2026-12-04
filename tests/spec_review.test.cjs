@@ -198,3 +198,19 @@ test('bookmarks each estimate driver once per section and skips product, sequenc
     ['Responsibility', '3.2 · Existing pneumatic controls removed and replaced']
   ]);
 });
+
+test('recognizes UFGS controls requirements for UMCS, cybersecurity and performance verification', () => {
+  const spec = { specification: { number: '23 09 23.13', title: 'BACNET DIRECT DIGITAL CONTROL FOR HVAC' }, text: [
+    '1.2 SUMMARY',
+    'a. The DDC system shall be integrated into the existing Base UMCS front end.',
+    'b. Comply with Section 25 05 11 CYBERSECURITY FOR FACILITY-RELATED CONTROL SYSTEMS.',
+    'c. Implement cybersecurity controls on all controllers.',
+    '3.4 TESTING',
+    'a. Perform the Performance Verification Test (PVT) for each system.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(spec).map(({ label, bookmark }) => [label, bookmark]), [
+    ['Integration', '1.2 · integrated'],
+    ['Integration', '1.2 · cybersecurity'],
+    ['Closeout', '3.4 · Performance Verification Test']
+  ]);
+});

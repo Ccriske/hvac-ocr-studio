@@ -64,7 +64,7 @@
   const textLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
   function readSheetIndex(text) {
-    const lines = textLines(text);
+    const lines = textLines(text.replace(/_{2,}/g, ' '));
     const rows = new Map();
     if (!lines.slice(0, 18).some((line) => INDEX_HEADING_RE.test(line) || INDEX_COLUMNS_RE.test(line))) return rows;
     for (let i = 0; i < lines.length; i++) {

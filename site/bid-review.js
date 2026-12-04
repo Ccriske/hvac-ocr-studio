@@ -16,9 +16,9 @@
     { title: 'Conduit & wiring', label: 'Conduit',
       pattern: /\b(?:EMT\s+CONDUITS?|RACEWAYS?|CONDUITS?|CONTROL\s+POWER|DEDICATED\s+CIRCUITS?|(?:CONTROL|LOW[\s-]+VOLTAGE|COMMUNICATIONS?)\s+(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING))|PLENUM[\s-]+RATED)\b/i },
     { title: 'Integration & interfaces', label: 'Integration',
-      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS|LONWORKS|(?:FACTORY|VENDOR)[-\s]+(?:CONTROLS?|GATEWAY)|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTEGRAT(?:E|ED|ION)|(?:EXISTING|FUTURE)\s+(?:\w+\s+){0,3}FRONT\s+END|NETWORK\s+(?:DROPS?|SWITCHES?))\b/i },
+      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS|LONWORKS|(?:FACTORY|VENDOR)[-\s]+(?:CONTROLS?|GATEWAY)|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTEGRAT(?:E|ED|ION)|(?:EXISTING|FUTURE)\s+(?:\w+\s+){0,3}FRONT\s+END|UMCS|NIAGARA|NETWORK\s+(?:DROPS?|SWITCHES?))\b/i },
     { title: 'Testing & closeout', label: 'Closeout',
-      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL\s+(?:PERFORMANCE\s+)?TEST(?:S|ING)?|ACCEPTANCE\s+TEST(?:S|ING)?|COMMISSIONING|TREND(?:ING| LOGS?)|GRAPHICS|(?:OPERATOR\s+)?TRAINING|WARRANT(?:Y|IES))\b/i }
+      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL\s+(?:PERFORMANCE\s+)?TEST(?:S|ING)?|ACCEPTANCE\s+TEST(?:S|ING)?|PERFORMANCE\s+VERIFICATION\s+TEST(?:S|ING)?|COMMISSIONING|TREND(?:ING| LOGS?)|GRAPHICS|(?:OPERATOR\s+)?TRAINING|WARRANT(?:Y|IES))\b/i }
   ];
 
   function mechanicalSection(page) {
