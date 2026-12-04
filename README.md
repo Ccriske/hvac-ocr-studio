@@ -11,7 +11,7 @@
 
 ## Open the export in Bluebeam Revu
 
-- Press **Alt+B** to open the Bookmarks panel. Start with **Bid Review** if it’s present. **Controls Takeoff** lists controls drawing sources by type. **Mechanical Sheets** collects mechanical drawings. **Controls Specification Review** contains sections with requirements that can affect the controls estimate.
+- Press **Alt+B** to open the Bookmarks panel. Start with **Find Terms** or **Bid Review** if present. **Controls Takeoff** lists controls drawing sources by type. **Mechanical Sheets** collects mechanical drawings. **Controls Specification Review** contains sections with requirements that can affect the controls estimate.
 - Studio limits generated bookmark names to 40 characters. Specification evidence names use the article number, subject, and any available duration or quantity. Each specification evidence bookmark opens at its highlight. Requirements without reliable text geometry appear in the JSON report. Drawing and discrepancy references marked **(page)** open at the full page. In the Markups List, filter to author **HVAC OCR Studio** to find the evidence by subject.
 - The specification scan reads every page, including continuation pages. It bookmarks only requirements that change the controls price: scope and responsibility (who furnishes or installs, work by others, demolition or reuse), acceptable manufacturers, conduit and control power, integration and network, and testing, training, warranty, and software closeout items. Product descriptions, sequences of operation, setpoints and alarms, and routine submittals stay in the PDF without bookmarks. Wiring, integration, and closeout requirements get one bookmark per keyword in each section. Each scope and manufacturer statement gets its own bookmark. Outside dedicated controls sections, a clause needs a controls scope or a clear equipment integration requirement.
 
@@ -22,6 +22,12 @@ Open **Bid Review → Possible plan / spec discrepancies**. Each item has a plan
 The comparison checks explicit requirements for BAS wiring in conduit, BAS network protocols, and BAS trend intervals. It skips recognized alternatives, conditions, and topics with multiple values on either side. A clear review list does not establish that the plans and specs agree. Verify which requirements apply and which document governs before bidding.
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
+
+### Find terms
+
+Open **Find terms** before you select **Process**. Enter one term per line, and use `|` for alternate wording, such as `liquidated damages | LD`. **Add preset** appends the Division 01, Mechanical / HVAC, or Electrical term list. **Whole words** is on by default, so `LD` doesn’t match `BUILD`. The terms and options are saved in this browser.
+
+Each term found gets a group under **Find Terms** in the Bookmarks panel, with one bookmark per page. Each bookmark is labeled with the spec section or sheet ID, plus the hit count. Every match is highlighted in blue. The results screen lists terms that weren’t found. The JSON report includes each term’s pages, counts, and first-match context.
 
 ## Prepare a controls estimate
 

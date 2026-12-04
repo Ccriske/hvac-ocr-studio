@@ -14,6 +14,7 @@
   <script defer src="./spec-review.js"></script>
   <script defer src="./controls-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
+  <script defer src="./term-search.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -37,6 +38,20 @@
           <button id="btnChoose" class="secondary" type="button">Choose PDFs</button>
         </div>
         <ul id="selectedFiles" class="file-list" aria-label="Selected PDFs" hidden></ul>
+        <details id="termPanel" class="terms">
+          <summary>Find terms <span id="termCount" class="muted"></span></summary>
+          <p class="note">Studio bookmarks and highlights every page where a term appears. Put one term per line, and use <code>|</code> for alternate wording: <code>liquidated damages | LD</code>.</p>
+          <label for="termInput" class="sr-only">Search terms</label>
+          <textarea id="termInput" rows="6" spellcheck="false" placeholder="warranty | guarantee&#10;BACnet&#10;liquidated damages | LD"></textarea>
+          <div class="term-options">
+            <label>Add preset
+              <select id="termPreset"><option value="">Choose…</option></select>
+            </label>
+            <label><input id="termWholeWord" type="checkbox" checked> Whole words</label>
+            <label><input id="termCase" type="checkbox"> Match case</label>
+            <label><input id="termRegex" type="checkbox"> Regular expressions</label>
+          </div>
+        </details>
         <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Process</button></div>
         <p class="privacy">Your PDFs stay on this device.</p>
       </section>
@@ -81,6 +96,7 @@
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
+        <p id="termSummary" class="handoff" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Process another set</button>
