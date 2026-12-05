@@ -50,14 +50,29 @@ test('excludes general electrical evidence while retaining explicit BAS drawings
   assert.deepEqual(report.references.map((ref) => ref.pageNumber), [2]);
 });
 
-test('flags controls-related division and section references without collecting unrelated electrical notes', () => {
+test('skips spec references and general trade notes but keeps controls scope from plan notes', () => {
   const notes = scanBidNotes([
-    'Refer to Div. 23 for mechanical requirements.',
-    'See Division 25 for BAS integration.',
-    'Coordinate with Section 230923.13.',
-    'Install BAS control wiring per DIV 26.',
-    'See Division 26 for lighting.'
-  ].join('\n'), false);
-  assert.deepEqual(notes.filter((note) => note.title === 'Specification references').map((note) => note.phrase),
-    ['Div. 23', 'Division 25', 'Section 230923.13', 'DIV 26']);
+    '1. SEE SPECIFICATION SECTION 23 05 00 FOR GENERAL REQUIREMENTS.',
+    '2. REFER TO SECTION 23 09 23 FOR CONTROLS.',
+    '3. CONTRACTOR IS RESPONSIBLE FOR FIELD VERIFYING ALL DIMENSIONS.',
+    '4. TEST AND BALANCE BY OWNER.',
+    '5. WARRANTY ALL WORK FOR ONE YEAR.',
+    '6. ALL CONDUIT AND WIRING BY DIVISION 26 UNLESS NOTED OTHERWISE.',
+    '7. DUCT SMOKE DETECTOR FURNISHED BY DIVISION 28.',
+    '8. EXHAUST FAN INTERLOCKED WITH AHU-1.',
+    '9. PROVIDE BACNET MS/TP INTERFACE.',
+    '10. PROVIDE BACNET MS/TP INTERFACE.'
+  ].join('\n'), true);
+  assert.deepEqual(notes.map(({ label, bookmark }) => [label, bookmark]), [
+    ['Responsibility', 'ALL CONDUIT AND WIRING BY DIVISION 26 UNLESS NOTED OTHERWISE'],
+    ['Responsibility', 'DUCT SMOKE DETECTOR FURNISHED BY DIVISION 28'],
+    ['Integration', 'INTERLOCKED'],
+    ['Integration', 'BACNET MS/TP']
+  ]);
+});
+
+test('treats a controls sheet as controls context for closeout notes', () => {
+  const text = 'PROVIDE GRAPHICS FOR ALL SYSTEMS.\nSUBMIT TREND LOGS FOR 2 WEEKS.';
+  assert.deepEqual(scanBidNotes(text, true), []);
+  assert.deepEqual(scanBidNotes(text, true, true).map(({ phrase }) => phrase), ['GRAPHICS', 'TREND LOGS']);
 });

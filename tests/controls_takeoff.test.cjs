@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../site/controls-takeoff.js');
-const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell, scheduleData, pointEstimate } = globalThis.HvacControlsTakeoff;
+const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell, scheduleData } = globalThis.HvacControlsTakeoff;
 
 const drawing = (number, sheet, title, text, tags = [], categories = [], source = 'sheet_index') => ({
   pageNumber: number, sheets: [sheet], inferredTitle: title, text, tags, categories, classificationSource: source
@@ -96,7 +96,7 @@ test('extracts controls families and escapes spreadsheet formulas', () => {
   assert.equal(csvCell(' =A1'), '"\' =A1"');
 });
 
-test('reads ratings from the schedule row and summarizes equipment by type', () => {
+test('reads ratings from the schedule row', () => {
   const schedule = drawing(2, 'M-601', 'MECHANICAL EQUIPMENT SCHEDULE', [
     'AHU-1    AIR HANDLER  4500 CFM  2.5 IN.WG  45 GPM  10 HP',
     'AHU-10   AIR HANDLER  9000 CFM  20 HP',
@@ -107,15 +107,4 @@ test('reads ratings from the schedule row and summarizes equipment by type', () 
   const report = buildTakeoff([schedule]);
   const ahu = report.rows.find((row) => row[0] === 'AHU-1');
   assert.deepEqual(ahu.slice(0, 3), ['AHU-1', 'AHU', '4500 CFM; 2.5 IN.WG; 45 GPM; 10 HP']);
-  assert.deepEqual(report.summary, [{ family: 'AHU', count: 2 }, { family: 'VAV', count: 2 }]);
-});
-
-test('estimates points from counts, defaults, and estimator overrides', () => {
-  const summary = [{ family: 'VAV', count: 10 }, { family: 'AHU', count: 2 }, { family: 'VFD', count: 2 }];
-  assert.deepEqual(pointEstimate(summary), { total: 108, lines: [
-    { family: 'VAV', count: 10, each: 6, points: 60 },
-    { family: 'AHU', count: 2, each: 24, points: 48 },
-    { family: 'VFD', count: 2, each: 0, points: 0 }
-  ] });
-  assert.equal(pointEstimate(summary, { VAV: 7, VFD: 'x', AHU: -3 }).total, 70);
 });

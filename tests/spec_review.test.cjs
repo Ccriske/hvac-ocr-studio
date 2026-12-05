@@ -102,14 +102,14 @@ test('keeps an unmarked continuation until the next drawing or section boundary'
 test('finds distinct spec requirements and keeps context from a continued clause', () => {
   const pages = [
     { ...page(1, 'SECTION 23 09 23\nSubmit shop drawings.\nSubmit product data.\nThe BAS contractor shall furnish\n23 09 23 - Page 1'), sourceFile: 'spec.pdf' },
-    { ...page(2, 'duct temperature sensors with adjustable offsets.\nPART 3 EXECUTION\nPerform commissioning tests.'), sourceFile: 'spec.pdf' }
+    { ...page(2, 'control valves installed by the piping contractor.\nPART 3 EXECUTION\nPerform commissioning tests.'), sourceFile: 'spec.pdf' }
   ];
   identifySpecifications(pages, 0);
   const first = scanControlsSpecification(pages[0]);
-  assert.deepEqual(first.filter(({ label }) => label === 'Documents').map(({ phrase }) => phrase), ['Submit shop drawings.', 'Submit product data.']);
+  assert.deepEqual(first, [], 'routine submittals are not estimate bookmarks');
   const prior = precedingRequirement(...pages);
   const next = scanControlsSpecification(pages[1], prior);
-  assert.ok(next.some(({ phrase, previousContext }) => phrase.includes('sensors') && previousContext.includes('shall furnish')));
+  assert.ok(next.some(({ phrase, previousContext }) => phrase.includes('valves') && previousContext.includes('shall furnish')));
   assert.ok(next.some(({ phrase }) => phrase.includes('commissioning')));
   assert.equal(precedingRequirement(pages[0], { ...pages[1], sourceFile: 'another.pdf' }), '');
 });
@@ -130,7 +130,7 @@ test('limits adjacent trades to clauses with a controls scope or interface', () 
   ]);
 });
 
-test('keeps scope, field work, programming and closeout requirements in core controls sections', () => {
+test('keeps scope and closeout requirements in core controls sections, not routine programming or submittals', () => {
   const spec = { specification: { number: '23 09 23', title: 'DIRECT DIGITAL CONTROL' }, text: [
     'PART 1 GENERAL', 'SECTION 23 09 23', '1.01 REFERENCES', 'A. Comply with Section 01 33 00.', '1.02 SCOPE',
     'B. Provide all work necessary for a complete installation.',
@@ -144,7 +144,7 @@ test('keeps scope, field work, programming and closeout requirements in core con
     'J. Submit BAS shop drawings.'
   ].join('\n') };
   assert.deepEqual(scanControlsSpecification(spec).map(({ label }) => label), [
-    'Wiring', 'Responsibility', 'Responsibility', 'Programming', 'Closeout', 'Closeout', 'Documents', 'Programming'
+    'Responsibility', 'Responsibility', 'Closeout', 'Closeout'
   ]);
 });
 
@@ -157,7 +157,7 @@ test('includes factory equipment integration and keeps list scope local', () => 
     '1.05 MECHANICAL SUBMITTALS',
     'A. Submit product data for duct insulation.'
   ].join('\n') };
-  assert.deepEqual(scanControlsSpecification(equipment).map(({ label }) => label), ['Integration', 'Documents']);
+  assert.deepEqual(scanControlsSpecification(equipment).map(({ label }) => label), ['Integration']);
 });
 
 test('keeps a measurable warranty clause without borrowing the heading for later articles', () => {
@@ -178,5 +178,39 @@ test('suppresses reference and definition continuations and labels actionable cl
   identifySpecifications(pages, 0);
   assert.deepEqual(pages.map((p) => scanControlsSpecification(p).map((note) => note.bookmark)), [
     [], [], ['3.9 · operator training · 32 hours']
+  ]);
+});
+
+test('bookmarks each estimate driver once per section and skips product, sequence and submittal text', () => {
+  const spec = { specification: { number: '23 09 23', title: 'DIRECT DIGITAL CONTROL' }, text: [
+    '1.4 ACTION SUBMITTALS', 'A. Software: Submit operator interface graphics and BACnet PICS for review.',
+    '2.1 MANUFACTURERS', 'A. Acceptable manufacturers: Siemens, Distech.',
+    '2.3 CONTROLLERS', 'A. Controllers shall be BACnet BTL listed.', 'B. Controllers shall communicate via BACnet.',
+    'C. Temperature sensors shall be thermistor type.',
+    '2.7 WIRING', 'A. Control wiring shall be in EMT conduit.', 'B. Network cable shall be in EMT conduit.',
+    '3.2 PROGRAMMING', 'A. Provide alarms for all critical points.', 'B. The BAS shall modulate the valve to maintain setpoint.',
+    'C. Existing pneumatic controls shall be removed and replaced.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(spec).map(({ label, bookmark }) => [label, bookmark]), [
+    ['Manufacturers', '2.1 · Acceptable manufacturers: Siemens, Distech'],
+    ['Integration', '2.3 · BACnet'],
+    ['Wiring', '2.7 · EMT'],
+    ['Responsibility', '3.2 · Existing pneumatic controls removed and replaced']
+  ]);
+});
+
+test('recognizes UFGS controls requirements for UMCS, cybersecurity and performance verification', () => {
+  const spec = { specification: { number: '23 09 23.13', title: 'BACNET DIRECT DIGITAL CONTROL FOR HVAC' }, text: [
+    '1.2 SUMMARY',
+    'a. The DDC system shall be integrated into the existing Base UMCS front end.',
+    'b. Comply with Section 25 05 11 CYBERSECURITY FOR FACILITY-RELATED CONTROL SYSTEMS.',
+    'c. Implement cybersecurity controls on all controllers.',
+    '3.4 TESTING',
+    'a. Perform the Performance Verification Test (PVT) for each system.'
+  ].join('\n') };
+  assert.deepEqual(scanControlsSpecification(spec).map(({ label, bookmark }) => [label, bookmark]), [
+    ['Integration', '1.2 · integrated'],
+    ['Integration', '1.2 · cybersecurity'],
+    ['Closeout', '3.4 · Performance Verification Test']
   ]);
 });

@@ -54,3 +54,27 @@ test('accepts wide title cells under a short left-aligned column header', () => 
   ], 792, 528);
   assert.equal(rows.get('M601').title, 'MECHANICAL EQUIPMENT SCHEDULE');
 });
+
+test('reads index sheet numbers that carry printed table underscores', () => {
+  const part = (text, x0, y0, x1) => ({ text, x0, y0, x1, y1: y0 + 10, baseline: y0 + 10, horizontal: true, rect: [x0, y0, x1, y0 + 10] });
+  const rows = readTable([
+    part('SHEET LIST', 100, 40, 180),
+    part('SHEET NUMBER', 100, 60, 180), part('SHEET NAME', 200, 60, 280),
+    part('M-301___________', 100, 80, 190), part('MECHANICAL SCHEDULES', 200, 80, 330),
+    part('M-707___________', 100, 95, 190), part('MECHANICAL CONTROLS - VAV AHU SEQUENCE____', 200, 95, 400)
+  ], 1000, 700);
+  assert.deepEqual([...rows.values()].map(({ number, title }) => [number, title]), [
+    ['M-301', 'MECHANICAL SCHEDULES'], ['M-707', 'MECHANICAL CONTROLS - VAV AHU SEQUENCE']
+  ]);
+});
+
+test('skips a building number repeated under every SHEET ID label', () => {
+  const page = (id) => [
+    { text: 'SHEET ID', x0: 900, y0: 600, x1: 950, y1: 608, baseline: 608, horizontal: true },
+    { text: 'B1203', x0: 905, y0: 612, x1: 940, y1: 620, baseline: 620, horizontal: true },
+    { text: id, x0: 900, y0: 625, x1: 960, y1: 643, baseline: 643, horizontal: true }
+  ];
+  const ids = ['G-001', 'M-001', 'M-301', 'M-601', 'M-701'];
+  const layouts = ids.map((id) => ({ candidates: fieldCandidates(page(id), 1000, 700) }));
+  assert.deepEqual(resolveFields(layouts, new Map()).map((field) => field?.number), ids);
+});

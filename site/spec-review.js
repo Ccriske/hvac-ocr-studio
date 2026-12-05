@@ -113,28 +113,28 @@
 
   const controlsSubject = /\b(?:BAS|BMS|DDC|EMCS|UMCS|HVAC CONTROLS?|TEMPERATURE CONTROLS?|DIRECT DIGITAL CONTROLS?|BUILDING (?:AUTOMATION|MANAGEMENT|CONTROL) SYSTEMS?|(?:CONTROLS?|AUTOMATION) (?:CONTRACTOR|SUBCONTRACTOR|VENDOR))\b/i;
   const hvacEquipment = /\b(?:HVAC|AHUS?|RTUS?|VAVS?|DOAS|HEAT PUMPS?|CHILLERS?|BOILERS?|AIR HANDL(?:ERS?|ING)|ROOFTOP UNITS?)\b/i;
-  const specifiedValue = /^(?:(?:WARRANTY|TRAINING|DATA RETENTION|TREND INTERVAL|LOGGING INTERVAL)\s*:\s*\d+|(?:BAS )?(?:NETWORK )?PROTOCOL\s*:\s*(?:BACNET|MODBUS|LONWORKS))\b/i;
+  const specifiedValue = /^(?:(?:WARRANTY|TRAINING|TREND INTERVAL|LOGGING INTERVAL)\s*:\s*\d+|(?:BAS )?(?:NETWORK )?PROTOCOL\s*:\s*(?:BACNET|MODBUS|LONWORKS))\b/i;
   const unrelatedTrade = /\b(?:LIGHTING CONTROLS?|ACCESS CONTROLS?|SECURITY SYSTEMS?|FIRE ALARM|SPRINKLERS?|WELDING|INSULAT(?:E|ION)|PAINT(?:ING)?|DUCT LEAKAGE|PRESSURE TEST(?:ING)? OF PIPING)\b/i;
-  const obligation = /\b(?:SHALL|MUST|REQUIRE[DS]?|ONLY|PERMIT(?:TED)?|PROHIBIT(?:ED)?|PROVIDE|FURNISH|INSTALL|SUPPLY|WIRE|TERMINATE|CONNECT|INTEGRATE|INTERLOCK|HARD[\s-]?WIRE|COORDINATE|SUBMIT|DELIVER|PERFORM|DEMONSTRATE|TEST|CALIBRATE|VERIFY|DOCUMENT|TRAIN|TREND|RETAIN|PROGRAM|CONFIGURE|MAINTAIN|REPLACE|REMOVE|REUSE|INCLUDE|RESPONSIBLE|BY (?:THE )?(?:OWNER|OTHERS|[A-Z][A-Z -]{0,32}(?:CONTRACTOR|VENDOR)))\b/i;
+  const obligation = /\b(?:SHALL|MUST|IMPLEMENT|REQUIRE[DS]?|ONLY|PERMIT(?:TED)?|PROHIBIT(?:ED)?|PROVIDE|FURNISH|INSTALL|SUPPLY|WIRE|TERMINATE|CONNECT|INTEGRATE|INTERLOCK|HARD[\s-]?WIRE|COORDINATE|SUBMIT|DELIVER|PERFORM|DEMONSTRATE|TEST|CALIBRATE|VERIFY|DOCUMENT|TRAIN|TREND|RETAIN|PROGRAM|CONFIGURE|MAINTAIN|REPLACE|REMOVE|REUSE|INCLUDE|RESPONSIBLE|BY (?:THE )?(?:OWNER|OTHERS|[A-Z][A-Z -]{0,32}(?:CONTRACTOR|VENDOR)))\b/i;
   const referenceOnly = /^(?:(?:SEE|REFER TO|COMPLY WITH|IN ACCORDANCE WITH)\s+(?:DIVISION|DIV\.?|SECTION)\b|RELATED (?:DOCUMENTS|SECTIONS)\b)/i;
   const article = /^(?:\d\.\d{1,2}(?:\.\d+)*\s+|PART\s+[123]\b)/i;
   const listItem = /^(?:[A-Z]|\d{1,3})[.)]\s+/i;
+  // Only requirements that change the controls price: who carries the scope, whose
+  // product, how it is wired, what it ties into, and the closeout deliverables.
+  // Product descriptions, sequences, setpoints and routine submittals stay in the PDF.
   const rules = [
-    { title: 'Scope & trade responsibility', label: 'Responsibility',
-      pattern: /\b(?:FURNISH(?:ED)?(?:\s+AND\s+INSTALL(?:ED)?)?\s+BY|INSTALL(?:ED)?\s+BY|(?:BY|UNDER)\s+(?:THE\s+)?(?:OWNER|OTHERS|DIV(?:ISION)?\.?\s+\d+|(?:[A-Z]+[-\s]+){0,4}(?:CONTRACTOR|VENDOR))|(?:FACTORY|OWNER|VENDOR)[-\s]+(?:FURNISHED|WIRED|INSTALLED)|RESPONSIB(?:LE|ILITY)|NOT IN CONTRACT|EXCLU(?:DE[DS]?|SIONS?)|DEMOLISH|REUSE|REPLACE|(?:ACCEPTABLE|APPROVED|SINGLE)\s+MANUFACTURERS?|FACTORY[\s-]+AUTHORI[ZS]ED)\b/i },
+    { title: 'Scope & responsibility', label: 'Responsibility',
+      pattern: /\b(?:FURNISH(?:ED)?(?:\s+AND\s+INSTALL(?:ED)?)?\s+BY|INSTALL(?:ED)?\s+BY|(?:BY|UNDER)\s+(?:THE\s+)?(?:OWNER|OTHERS|DIV(?:ISION)?\.?\s+\d+|(?:[A-Z]+[-\s]+){0,4}(?:CONTRACTOR|VENDOR))|(?:FACTORY|OWNER|VENDOR)[-\s]+(?:FURNISHED|WIRED|INSTALLED|MOUNTED)|RESPONSIB(?:LE|ILITY)|NOT IN CONTRACT|EXCLU(?:DE[DS]?|SIONS?)|DEMOLISH(?:ED)?|REMOVED?\s+AND\s+REPLACED?|REUSED?)\b/i },
+    { title: 'Manufacturers', label: 'Manufacturers', standalone: true,
+      pattern: /\b(?:(?:ACCEPTABLE|APPROVED)\s+(?:CONTROLS?\s+)?(?:MANUFACTURERS?|VENDORS?|CONTRACTORS?)|SOLE[\s-]+SOURCE|BASIS[\s-]+OF[\s-]+DESIGN|NO\s+SUBSTITUTIONS|MATCH\s+(?:THE\s+)?EXISTING)\b/i },
     { title: 'Wiring, conduit & power', label: 'Wiring',
-      pattern: /\b(?:EMT|RACEWAYS?|CONDUITS?|JUNCTION BOX(?:ES)?|(?:LOW[\s-]+VOLTAGE|CONTROL|COMMUNICATIONS?)\s+(?:WIR(?:E|ES|ING)|CABL(?:E|ES|ING)|POWER)|PLENUM[\s-]+RATED|SHIELDED CABLE|DEDICATED CIRCUITS?|CONTROL POWER|POWER SUPPL(?:Y|IES)|(?:24|120|208|230|240)\s*(?:V(?:AC|DC)?|VOLTS?))\b/i },
+      pattern: /\b(?:EMT|RACEWAYS?|CONDUITS?|PLENUM[\s-]+RATED|CONTROL POWER|DEDICATED CIRCUITS?)\b/i },
     { title: 'Integration & network', label: 'Integration',
-      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS(?:\s+(?:TCP|RTU))?|LONWORKS|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTEGRAT(?:E[DS]?|ION)|INTERFACE(?:S)?|NETWORK\s+(?:DROPS?|SWITCHES?|SEGMENTS?)|POINT(?:S)?\s+MAPPING|READ[\s/-]+WRITE|EXISTING FRONT END|(?:CONNECT|TIE)\b[^.;]{0,38}\b(?:TO|INTO)\s+(?:THE\s+)?(?:BAS|BMS|DDC))\b/i },
-    { title: 'Programming & graphics', label: 'Programming',
-      pattern: /\b(?:SEQUENCES? OF OPERATIONS?|SETPOINTS?|OVERRIDES?|ALARMS?|OCCUPANCY SCHEDULES?|FAIL[\s-]+SAFE|FAIL\s+(?:OPEN|CLOSED)|DATA RETENTION|(?:LOGGING|SAMPLING|TREND)\s+INTERVALS?|TREND(?:ING| LOGS?)?|GRAPHICS|DASHBOARDS?|SOFTWARE LICEN[CS](?:ES?|ING)|SUBSCRIPTIONS?|(?:PROGRAM|CONFIGURE|MODULATE|RESET)\b.{0,38}\b(?:CONTROL|TEMPERATURE|PRESSURE|SETPOINT|SCHEDULE)|(?:START|STOP|ENABLE|DISABLE|MODULATE)\b[^.;]{0,34}\b(?:FANS?|PUMPS?|DAMPERS?|VALVES?|COMPRESSORS?))\b/i },
+      pattern: /\b(?:BACNET(?:[\s/-]+(?:IP|MS\/?TP))?|MODBUS(?:\s+(?:TCP|RTU))?|LONWORKS|GATEWAYS?|INTERLOCK(?:S|ED|ING)?|HARD[\s-]?WIRED|INTEGRAT(?:E[DS]?|ION)|NETWORK\s+(?:DROPS?|SWITCHES?)|EXISTING FRONT END|UMCS|NIAGARA|CYBERSECURITY|(?:CONNECT|TIE)\b[^.;]{0,38}\b(?:TO|INTO)\s+(?:THE\s+)?(?:BAS|BMS|DDC))\b/i },
     { title: 'Testing, training & warranty', label: 'Closeout',
-      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL (?:PERFORMANCE )?TEST(?:S|ING)?|ACCEPTANCE TEST(?:S|ING)?|COMMISSION(?:ING)?|CALIBRAT(?:E|ION)|OPERATOR TRAINING|TRAIN(?:ING)?|WARRANT(?:Y|IES)|(?:SERVICE|SUPPORT) AGREEMENTS?|SEASONAL TEST(?:S|ING)?|TESTING.? ADJUSTING.? AND BALANCING)\b/i },
-    { title: 'Submittals & turnover', label: 'Documents',
-      pattern: /\b(?:SUBMITTALS?|SHOP DRAWINGS?|PRODUCT DATA|POINTS?\s+(?:LISTS?|SCHEDULES?)|RECORD DRAWINGS?|AS[\s-]+BUILTS?|OPERATION AND MAINTENANCE|O&M(?:\s+MANUALS?)?|WIRING DIAGRAMS?|DATABASE BACKUPS?|SOURCE CODE)\b/i },
-    { title: 'Controls devices & installation', label: 'Products',
-      pattern: /\b(?:CONTROLLERS?|SENSORS?|TRANSMITTERS?|ACTUATORS?|CONTROL VALVES?|DAMPER ACTUATORS?|CONTROL PANELS?|ENCLOSURES?|TRANSFORMERS?|RELAYS?|THERMOSTATS?|FLOW METERS?|DIFFERENTIAL PRESSURE SWITCHES?|TAPS?|WELLS?)\b/i }
+      pattern: /\b(?:POINT[\s-]+TO[\s-]+POINT|FUNCTIONAL (?:PERFORMANCE )?TEST(?:S|ING)?|ACCEPTANCE TEST(?:S|ING)?|SEASONAL TEST(?:S|ING)?|PERFORMANCE VERIFICATION TEST(?:S|ING)?|START[\s-]?UP TEST(?:S|ING)?|COMMISSIONING|(?:OPERATOR\s+)?TRAINING|WARRANT(?:Y|IES)|WARRANT|(?:SERVICE|SUPPORT) AGREEMENTS?|SOFTWARE LICEN[CS](?:ES?|ING)|(?:CUSTOM|DYNAMIC)\s+GRAPHICS|(?:TREND|LOGGING)\s+INTERVALS?|TREND LOGS?)\b/i }
   ];
+  const skippedArticle = /^\d\.\d{1,2}\s+(?:[A-Z]+\s+)?(?:SUBMITTALS?|DEFINITIONS|REFERENCES|QUALITY ASSURANCE|DELIVERY|STORAGE|PROJECT CONDITIONS)\b/i;
 
   // Keep estimate requirements independent. A control term in one paragraph
   // must not cause a neighboring trade's requirement to inherit BAS scope.
@@ -175,6 +175,7 @@
     let leadIn = '';
     let articleContext = '';
     let articleRule;
+    let skipped = false;
     let articleNumber = page.specification.continuedArticle || '';
     const { retained } = referenceLines(page.text.split(/\r?\n/), page.specification.startsInReferences);
     const clauses = specificationClauses(retained.join('\n'));
@@ -184,8 +185,11 @@
         articleContext = controlsSubject.test(wording) ? wording : '';
         articleRule = rules.find(({ pattern }) => pattern.test(wording));
         articleNumber = wording.match(articleCode)?.[1] || '';
+        if (/^\d\.\d/.test(wording)) skipped = skippedArticle.test(wording);
+        else if (/^PART\b/i.test(wording)) skipped = false;
         continue;
       }
+      if (skipped) continue;
       if (wording.endsWith(':')) {
         leadIn = controlsSubject.test(wording) || (core && obligation.test(wording)) ? wording : '';
         continue;
@@ -197,21 +201,28 @@
         (hvacEquipment.test(wording) && /\b(?:INTERLOCK|HARD[\s-]?WIRE)\b/i.test(wording));
       const inherited = (item && leadIn) || prior || articleContext;
       if (!item) leadIn = '';
-      const measured = articleRule && /\b\d+(?:\.\d+)?\s*[- ]?\s*(?:YEARS?|MONTHS?|WEEKS?|DAYS?|HOURS?|MINUTES?|SECONDS?|POINTS?|SESSIONS?|COPIES)\b/i.test(wording);
+      const measured = articleRule?.label === 'Closeout' && /\b\d+(?:\.\d+)?\s*[- ]?\s*(?:YEARS?|MONTHS?|WEEKS?|DAYS?|HOURS?|SESSIONS?)\b/i.test(wording);
       if ((!core && !localControls && !controlsSubject.test(inherited)) ||
-          (!localControls && unrelatedTrade.test(wording)) ||
-          referenceOnly.test(wording) || (!obligation.test(inherited + ' ' + wording) && !specifiedValue.test(wording) && !measured)) continue;
+          (!localControls && unrelatedTrade.test(wording)) || referenceOnly.test(wording)) continue;
       const match = rules.find(({ pattern }) => pattern.test(wording)) || (measured ? articleRule : null);
-      if (!match) continue;
-      const key = wording.toUpperCase().replace(/[.;]$/, '');
+      if (!match || (!match.standalone && !obligation.test(inherited + ' ' + wording) && !specifiedValue.test(wording) && !measured)) continue;
+      const keyword = wording.match(match.pattern)?.[0] || match.label;
+      const amount = wording.match(/\b\d+(?:\.\d+)?\s*[- ]?\s*(?:YEARS?|MONTHS?|WEEKS?|DAYS?|HOURS?|MINUTES?|SECONDS?|SESSIONS?)\b/i)?.[0];
+      // One bookmark per wiring, integration or closeout requirement in a section:
+      // repeated BACnet or conduit statements add nothing to the estimate.
+      // Each scope or manufacturer statement is distinct, so those keep every sentence.
+      const key = match.label === 'Responsibility' || match.label === 'Manufacturers'
+        ? match.label + '|' + wording.toUpperCase().replace(/[.;]$/, '')
+        : [match.label, keyword.toUpperCase().replace(/[\s/-]+/g, ' '), amount?.toUpperCase().replace(/\s+/g, '')].join('|');
       if (seen.has(key)) continue;
       seen.add(key);
-      const keyword = wording.match(match.pattern)?.[0] || match.label;
-      const amount = wording.match(/\b\d+(?:\.\d+)?\s*[- ]?\s*(?:YEARS?|MONTHS?|WEEKS?|DAYS?|HOURS?|MINUTES?|SECONDS?|SESSIONS?|COPIES)\b/i)?.[0];
       const detail = amount && !keyword.includes(amount) ? keyword + ' · ' + amount : keyword;
-      const bookmark = [articleNumber, detail].filter(Boolean).join(' · ');
+      // Scope and manufacturer bookmarks name the item, since the keyword alone repeats.
+      const subject = wording.replace(/^(?:THE\s+)/i, '').replace(/\s+SHALL(?:\s+BE)?\b/i, '').replace(/[.;:]$/, '');
+      const bookmark = [articleNumber, match.label === 'Responsibility' || match.label === 'Manufacturers' ? subject : detail]
+        .filter(Boolean).join(' · ');
       const phrase = wording.length <= 150 ? wording : wording.match(match.pattern)?.[0] || wording.slice(0, 120).replace(/\s+\S*$/, '');
-      notes.push({ title: match.title, label: match.label, bookmark, phrase, excerpt: wording, ...(prior ? { previousContext: prior } : {}) });
+      notes.push({ title: match.title, label: match.label, key, bookmark, phrase, excerpt: wording, ...(prior ? { previousContext: prior } : {}) });
     }
     return notes;
   }
@@ -290,5 +301,5 @@
     return differences;
   }
 
-  root.HvacSpecReview = { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements };
+  root.HvacSpecReview = { ruleTitles: rules.map(({ title }) => title), documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements };
 })(globalThis);

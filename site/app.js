@@ -10,6 +10,8 @@
   const { EQUIPMENT_TAG_RE, buildTakeoff, csvCell } = HvacControlsTakeoff;
   const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
+  const MARKER = [1, 0.85, 0];
+  const FIND_MARKER = [0.2, 0.6, 1];
   const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
   const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDESXFG]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
   const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
@@ -38,8 +40,9 @@
     'btnLoadSample', 'progressStrip', 'progressHeading', 'progressLabel',
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
-    'exportGroup', 'outputName', 'resultSummary', 'pointEstimate', 'pointRows', 'pointTotal', 'resultWarning', 'bidReviewHint',
-    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice'
+    'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
+    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice',
+    'termPanel', 'termCount', 'termInput', 'termPreset', 'termWholeWord', 'termCase', 'termRegex', 'termSummary'
   ].map((id) => [id, document.getElementById(id)]));
 
   function sanitizeWinAnsi(str) {
@@ -55,6 +58,7 @@
     ['control_diagram', /\b(?:(?:CONTROL[S]?|DDC|BAS|WIRING)\s+(?:DIAGRAMS?|SCHEMATICS?))\b/i],
     ['schedule', /\bSCHEDULES?\b/i],
     ['diagram', /\b(?:DIAGRAMS?|SCHEMATICS?|RISERS?)\b/i],
+    ['controls', /\b(?:CONTROLS?|DDC|BAS|BMS|BUILDING AUTOMATION)\b/i],
     ['floorplan', /\bPLANS?\b/i],
     ['detail', /\bDETAILS?\b/i],
     ['general', /\b(?:NOTES|LEGEND|SYMBOLS|ABBREVIATIONS|COVER)\b/i]
@@ -63,7 +67,7 @@
   const textLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
   function readSheetIndex(text) {
-    const lines = textLines(text);
+    const lines = textLines(text.replace(/_{2,}/g, ' '));
     const rows = new Map();
     if (!lines.slice(0, 18).some((line) => INDEX_HEADING_RE.test(line) || INDEX_COLUMNS_RE.test(line))) return rows;
     for (let i = 0; i < lines.length; i++) {
@@ -491,14 +495,19 @@
     }
     const pattern = (value) => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
       .replace(/[‐‑–—-]/g, '\\s*[-‐‑–—]\\s*').replace(/['’]/g, "['’]").replace(/\s+/g, '\\s+');
-    for (const request of requests) {
+    const ranges = (request) => {
+      if (request.regex) {
+        return [...text.matchAll(request.regex)].filter((hit) => hit[0]).map((hit) => [hit.index, hit.index + hit[0].length]);
+      }
       const phrase = new RegExp('(?<!\\w)' + pattern(request.phrase) + '(?!\\w)', 'gi');
       const context = request.excerpt && text.match(new RegExp(pattern(request.excerpt), 'i'));
       const hits = [...(context ? context[0] : text).matchAll(phrase)];
       if (!hits.length || (hits.length !== 1 && !context && !request.allowRepeated) ||
-          (request.requireContext && !context && request.phrase.length < 18)) continue;
+          (request.requireContext && !context && request.phrase.length < 18)) return [];
       const start = (context?.index || 0) + hits[0].index;
-      const end = start + hits[0][0].length;
+      return [[start, start + hits[0][0].length]];
+    };
+    for (const request of requests) for (const [start, end] of ranges(request)) {
       const parts = [];
       for (const run of runs) {
         if (run.start >= end) break;
@@ -559,7 +568,7 @@
         }
         const section = specSections.get(key);
         for (const raw of result.bidNotes) {
-          const dedup = raw.excerpt.toUpperCase().replace(/[.;]$/, '');
+          const dedup = raw.key || raw.excerpt.toUpperCase().replace(/[.;]$/, '');
           if (section.notes.has(dedup)) continue;
           const note = { ...raw, pageNumber: result.pageNumber };
           section.notes.set(dedup, note);
@@ -567,14 +576,8 @@
         }
         continue;
       }
-      const topics = new Map();
-      for (const note of result.bidNotes) {
-        const preferred = note.label === 'Conduit' && /\b(?:EMT|CONDUITS?|RACEWAYS?)\b/i.test(note.phrase);
-        if (!topics.has(note.title) || (preferred && !topics.get(note.title).preferred)) {
-          topics.set(note.title, { ...note, preferred, pageNumber: result.pageNumber });
-        }
-      }
-      for (const note of topics.values()) {
+      for (const raw of result.bidNotes) {
+        const note = { ...raw, pageNumber: result.pageNumber };
         if (!notesByTopic.has(note.title)) notesByTopic.set(note.title, []);
         notesByTopic.get(note.title).push(note);
         add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
@@ -599,7 +602,7 @@
     return { notesByTopic, byPage, specifications: { sections: [...specSections.values()], differences } };
   }
 
-  async function finishPdfNavigation(bytes, results, signal) {
+  async function finishPdfNavigation(bytes, results, signal, termQuery) {
     updateProgress(94, 'Matching the drawing index and sheet IDs...');
     const { PDFDocument, PDFHexString, PDFName, moveTo, lineTo, closePath, fill, setFillingRgbColor,
       setGraphicsState } = window.PDFLib;
@@ -636,7 +639,8 @@
         result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : specNumber.startsWith('23 ') ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
         result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
-          result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical);
+          result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical,
+          result.categories.some((c) => c === 'controls' || c === 'control_diagram' || c === 'sequence_of_ops'));
         const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
@@ -646,6 +650,19 @@
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
         row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
       const { byPage, notesByTopic, specifications } = collectBookmarkEvidence(results, takeoff);
+      const termHits = termQuery?.terms.length ? HvacTermSearch.searchPages(results.map((result) => ({
+        pageNumber: result.pageNumber, text: result.text,
+        reference: result.specification?.number || result.sheets[0] || ''
+      })), termQuery.terms, termQuery.options) : [];
+      for (const term of termHits) {
+        for (const hit of term.pages) {
+          if (!byPage.has(hit.pageNumber)) byPage.set(hit.pageNumber, []);
+          byPage.get(hit.pageNumber).push({
+            regex: term.pattern, phrase: term.label, excerpt: hit.context.match,
+            subject: 'Find: ' + term.label, target: hit, color: FIND_MARKER
+          });
+        }
+      }
       const bookmarkViews = new Map();
       updateProgress(97, 'Linking bookmarks to highlighted evidence...');
       for (const result of results) {
@@ -685,14 +702,14 @@
               shapes.push(moveTo(...a), lineTo(...b), lineTo(...d), lineTo(...c), closePath());
             }
             const appearance = ctx.formXObject([
-              setGraphicsState('Marker'), setFillingRgbColor(1, 0.85, 0), ...shapes, fill()
+              setGraphicsState('Marker'), setFillingRgbColor(...(request.color || MARKER)), ...shapes, fill()
             ], {
               BBox: ctx.obj([0, 0, right - left, top - bottom]),
               Resources: ctx.obj({ ExtGState: { Marker: { Type: 'ExtGState', BM: 'Multiply', ca: 0.38 } } })
             });
             const annot = ctx.obj({
               Type: 'Annot', Subtype: 'Highlight', Rect: ctx.obj(rect), QuadPoints: ctx.obj(quad.flat()),
-              C: ctx.obj([1, 0.85, 0]), CA: 0.38, F: 4, P: page.ref,
+              C: ctx.obj(request.color || MARKER), CA: 0.38, F: 4, P: page.ref,
               AP: { N: ctx.register(appearance) },
               NM: PDFHexString.fromText(`HVAC OCR Studio evidence p${result.pageNumber} ${marked.size}`),
               T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText(request.subject),
@@ -721,15 +738,15 @@
         [...section.notes.values()].filter((note) => !bookmarkViews.has(note)).map((note) => ({
           section: section.title, pageNumber: note.pageNumber, excerpt: note.excerpt
         })));
-      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications);
-      return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff, specifications };
+      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits);
+      return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff, specifications, termHits };
     } finally {
       signal.removeEventListener('abort', cancel);
       if (!signal.aborted) await task.destroy();
     }
   }
 
-  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications) {
+  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits = []) {
     const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
     const ctx = pdf.context;
     const sections = [];
@@ -742,11 +759,18 @@
       const view = bookmarkViews.get(evidence);
       return { title: view ? title : shortLabel(title, 33) + ' (page)', page, view };
     };
+    const found = termHits.filter((term) => term.pages.length).map((term) => ({
+      title: `${term.label} (${formatCount(term.pages.length, 'page')})`, collapsed: true,
+      children: term.pages.map((hit) => evidenceEntry(
+        [hit.reference, 'p.' + hit.pageNumber].filter(Boolean).join(' · ') + (hit.count > 1 ? ` (${hit.count})` : ''),
+        hit.pageNumber, hit))
+    }));
+    if (found.length) sections.push({ title: 'Find Terms', collapsed: true, children: found });
     const noteGroups = HvacBidReview.topicTitles.filter((title) => notesByTopic.has(title)).map((title) => ({
       title,
       children: notesByTopic.get(title).sort(mechanicalFirst).map((note) => {
         const result = pageByNumber.get(note.pageNumber);
-        const label = shortLabel([result.sheets[0] || result.mechanicalSection, note.phrase].filter(Boolean).join(' '));
+        const label = shortLabel([result.sheets[0] || result.mechanicalSection, note.bookmark].filter(Boolean).join(' '));
         return evidenceEntry(label, note.pageNumber, note);
       })
     }));
@@ -790,7 +814,8 @@
       return rank(a) - rank(b) || a.notes.values().next().value.pageNumber - b.notes.values().next().value.pageNumber;
     }).flatMap((section) => {
       const anchored = [...section.notes.values()].filter((note) => bookmarkViews.has(note));
-      const topics = [...Map.groupBy(anchored, (note) => note.title)].map(([title, notes]) => ({
+      const grouped = Map.groupBy(anchored, (note) => note.title);
+      const topics = HvacSpecReview.ruleTitles.filter((title) => grouped.has(title)).map((title) => [title, grouped.get(title)]).map(([title, notes]) => ({
         title, collapsed: true,
         children: notes.map((note) => ({
           title: note.bookmark, page: note.pageNumber, view: bookmarkViews.get(note)
@@ -1035,7 +1060,7 @@
     }
   }
 
-  async function processDocuments(files, signal, isSample) {
+  async function processDocuments(files, signal, isSample, termQuery) {
     const { PDFDocument, StandardFonts } = window.PDFLib;
     const documents = [];
     const previews = [];
@@ -1114,7 +1139,7 @@
         }
       }
       const searchable = await outPdf.save({ updateFieldAppearances: false });
-      const output = await finishPdfNavigation(searchable, results, signal);
+      const output = await finishPdfNavigation(searchable, results, signal, termQuery);
       return { ...output, results, sources: ordered.map(({ name, role }) => ({ name, role })) };
     } finally {
       signal.removeEventListener('abort', cancelPreviews);
@@ -1130,6 +1155,7 @@
     state.takeoff = output.takeoff;
     state.specifications = output.specifications;
     state.sources = output.sources;
+    state.termHits = output.termHits;
     state.fileName = output.sources[0].name;
     state.specificationsFile = output.sources.find((source) => source.role === 'specifications')?.name || '';
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
@@ -1149,48 +1175,16 @@
     const warnings = [];
     if (review) warnings.push(`${formatCount(review, 'index entry needs', 'index entries need')} review. See the JSON report.`);
     if (blank) warnings.push(`No text detected on ${formatCount(blank, 'page')}.`);
-    renderPointEstimate();
     el.resultWarning.textContent = warnings.join(' ');
     el.resultWarning.hidden = !warnings.length;
+    const missing = output.termHits.filter((term) => !term.pages.length).map((term) => term.label);
+    el.termSummary.textContent = output.termHits.length ? `Found ${output.termHits.length - missing.length} of ${formatCount(output.termHits.length, 'term')}` +
+      (missing.length ? `. Not found: ${missing.join(', ')}.` : '. See Find Terms in the PDF bookmarks.') : '';
+    el.termSummary.hidden = !output.termHits.length;
     el.progressStrip.hidden = true;
     el.exportGroup.hidden = false;
     el.auxiliary.hidden = false;
     el.btnDownloadPdf.focus();
-  }
-
-  const POINTS_KEY = 'hvacStudio.pointsPerType';
-  function savedPoints() {
-    try { return JSON.parse(localStorage.getItem(POINTS_KEY)) || {}; } catch { return {}; }
-  }
-
-  function currentEstimate() {
-    return HvacControlsTakeoff.pointEstimate(state.takeoff?.summary || [], savedPoints());
-  }
-
-  function renderPointEstimate() {
-    const { lines, total } = currentEstimate();
-    el.pointEstimate.hidden = !lines.length;
-    el.pointRows.replaceChildren();
-    el.pointTotal.textContent = total;
-    for (const { family, count, each, points } of lines) {
-      const row = el.pointRows.insertRow();
-      const input = document.createElement('input');
-      Object.assign(input, { type: 'number', min: 0, step: 1, value: each, inputMode: 'numeric' });
-      input.setAttribute('aria-label', 'Points per ' + family);
-      row.insertCell().textContent = family;
-      row.insertCell().textContent = count;
-      row.insertCell().append(input);
-      const result = row.insertCell();
-      result.textContent = points;
-      input.addEventListener('change', () => {
-        const saved = savedPoints();
-        saved[family] = Math.max(0, Math.round(Number(input.value) || 0));
-        input.value = saved[family];
-        try { localStorage.setItem(POINTS_KEY, JSON.stringify(saved)); } catch {}
-        result.textContent = count * saved[family];
-        el.pointTotal.textContent = currentEstimate().total;
-      });
-    }
   }
 
   function showChooser() {
@@ -1226,8 +1220,18 @@
 
   async function runJob(files, isSample = false) {
     if (state.controller) return;
-    if (!window.pdfjsLib || !window.PDFLib || !window.HvacSheetNavigation || !window.HvacOcrPreflight) {
+    if (!window.pdfjsLib || !window.PDFLib || !window.HvacSheetNavigation || !window.HvacOcrPreflight || !window.HvacTermSearch) {
       showError('The PDF tools did not load. Check your connection, then reload this page.');
+      return;
+    }
+
+    let termQuery;
+    try {
+      termQuery = readTermQuery();
+    } catch (error) {
+      el.termPanel.open = true;
+      showError(error.message);
+      el.termInput.focus();
       return;
     }
 
@@ -1246,7 +1250,7 @@
     el.progressHeading.focus();
 
     try {
-      const output = await processDocuments(files, signal, isSample);
+      const output = await processDocuments(files, signal, isSample, termQuery);
       signal.throwIfAborted();
       if (output) showResult(output);
       else showChooser();
@@ -1485,6 +1489,45 @@
     acceptFiles(event.dataTransfer?.files);
   });
 
+  const TERM_STORE = 'hvac-ocr-studio.terms';
+  const termOptions = () => ({
+    wholeWord: el.termWholeWord.checked, caseSensitive: el.termCase.checked, regex: el.termRegex.checked
+  });
+  function readTermQuery() {
+    const options = termOptions();
+    const terms = HvacTermSearch.parseTerms(el.termInput.value, options);
+    terms.forEach((term) => HvacTermSearch.compileTerm(term.aliases, options));
+    return { terms, options };
+  }
+  function saveTerms() {
+    const count = HvacTermSearch.parseTerms(el.termInput.value).length;
+    el.termCount.textContent = count ? `(${count})` : '';
+    try {
+      localStorage.setItem(TERM_STORE, JSON.stringify({ text: el.termInput.value, ...termOptions() }));
+    } catch {}
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(TERM_STORE) || 'null');
+    if (saved) {
+      el.termInput.value = saved.text || '';
+      el.termWholeWord.checked = saved.wholeWord !== false;
+      el.termCase.checked = !!saved.caseSensitive;
+      el.termRegex.checked = !!saved.regex;
+    }
+  } catch {}
+  for (const name of Object.keys(HvacTermSearch.PRESETS)) el.termPreset.add(new Option(name, name));
+  el.termPreset.addEventListener('change', () => {
+    const lines = HvacTermSearch.PRESETS[el.termPreset.value];
+    el.termPreset.value = '';
+    if (!lines) return;
+    el.termInput.value = [el.termInput.value.trimEnd(), ...lines].filter(Boolean).join('\n') + '\n';
+    saveTerms();
+  });
+  for (const input of [el.termInput, el.termWholeWord, el.termCase, el.termRegex]) input.addEventListener('input', saveTerms);
+  for (const input of [el.termWholeWord, el.termCase, el.termRegex]) input.addEventListener('change', saveTerms);
+  saveTerms();
+  if (el.termCount.textContent) el.termPanel.open = true;
+
   el.btnDownloadPdf.addEventListener('click', () => {
     if (state.searchablePdfBytes) {
       triggerDownload(new Blob([state.searchablePdfBytes], { type: 'application/pdf' }), outputPdfName());
@@ -1496,9 +1539,13 @@
       source_file: state.fileName,
       specifications_file: state.specificationsFile,
       source_documents: state.sources,
-      point_estimate: currentEstimate(),
       possible_discrepancies: state.specifications?.differences || [],
       unlocated_spec_requirements: state.specifications?.unlocated || [],
+      term_search: (state.termHits || []).filter((term) => term.pages.length).map((term) => ({
+        term: term.label, aliases: term.aliases, total: term.total,
+        pages: term.pages.map(({ pageNumber, reference, count, context }) => ({ page: pageNumber, reference, count, context }))
+      })),
+      terms_not_found: (state.termHits || []).filter((term) => !term.pages.length).map((term) => term.label),
       total_pages: state.results.length,
       links: {
         drawing_index: state.results.filter((r) => r.categories.includes('sheet_index')).map((r) => r.pageNumber),
@@ -1514,10 +1561,7 @@
 
   el.btnDownloadTakeoff.addEventListener('click', () => {
     if (!state.takeoff) return;
-    const each = new Map(currentEstimate().lines.map((line) => [line.family, line.each]));
-    const headers = state.takeoff.headers.toSpliced(2, 0, 'Points each');
-    const rows = state.takeoff.rows.map((row) => row.toSpliced(2, 0, each.get(row[1]) ?? 0));
-    const content = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const content = [state.takeoff.headers, ...state.takeoff.rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
     triggerDownload(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_controls_takeoff.csv`);
   });
 

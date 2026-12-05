@@ -10,7 +10,8 @@
   const centerY = (box) => (box.y0 + box.y1) / 2;
   const height = (box) => box.y1 - box.y0;
   const clean = (text) => text.trim().replace(/\s+/g, ' ');
-  const cellText = (text) => clean(text).replace(/^[|\[\]]+\s*|\s*[|\[\]]+$/g, '');
+  // Printed table rules can arrive as underscore runs, e.g. "M-301_______".
+  const cellText = (text) => clean(text.replace(/_{2,}/g, ' ')).replace(/^[|\[\]]+\s*|\s*[|\[\]]+$/g, '');
   const key = (text) => text.toUpperCase().replace(/[-–—\s]/g, '');
   const normalize = (text) => clean(text).toUpperCase().replace(/\s*([-–—.])\s*/g, '$1');
 

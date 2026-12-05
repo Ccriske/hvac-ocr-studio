@@ -139,7 +139,6 @@
     }
 
     const rows = [];
-    const counts = new Map();
     const addReview = (kind, tag, refs) => {
       if (!reviewByKind.has(kind)) reviewByKind.set(kind, new Map());
       const pages = reviewByKind.get(kind);
@@ -188,11 +187,8 @@
       const family = tag.split('-')[0];
       const ratings = [...new Set(evidence.filter((ref) => ref.kinds.includes('schedule') && !ref.inferred)
         .map((ref) => scheduleData(ref.text, tag)).filter(Boolean))].join(' | ');
-      counts.set(family, (counts.get(family) || 0) + 1);
       rows.push([tag, family, ratings, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
     }
-    const summary = [...counts].map(([family, count]) => ({ family, count }))
-      .sort((a, b) => b.count - a.count || a.family.localeCompare(b.family));
 
     const reviewGroups = Object.entries(reviewTitles).flatMap(([kind, title]) => {
       const pages = reviewByKind.get(kind);
@@ -201,24 +197,7 @@
         .map((item) => ({ ...item, tags: [...item.tags] }));
       return [{ title, items }];
     });
-    return { references, rows, headers: estimateHeaders, reviewGroups, summary };
-  }
-
-  // Starting values only. Estimators replace them with their own standards in the app.
-  // Accessories such as VFDs and dampers start at 0 because their points are
-  // usually counted with the unit they serve.
-  const DEFAULT_POINTS = {
-    AHU: 24, RTU: 12, DOAS: 20, MAU: 12, HRV: 10, ERV: 10, VAV: 6, FPVAV: 8, FCU: 8,
-    EF: 3, SF: 3, RF: 3, CH: 8, CT: 8, B: 6, HWB: 6, P: 4, WP: 4, HWP: 4, CU: 3, ACU: 6, HP: 6,
-    UH: 2, EUH: 2, GUH: 2, CUH: 3, CRAC: 6, CRAH: 6
-  };
-
-  function pointEstimate(summary, pointsPerType = {}) {
-    const lines = summary.map(({ family, count }) => {
-      const each = Math.max(0, Number(pointsPerType[family] ?? DEFAULT_POINTS[family] ?? 0)) || 0;
-      return { family, count, each, points: count * each };
-    });
-    return { lines, total: lines.reduce((sum, line) => sum + line.points, 0) };
+    return { references, rows, headers: estimateHeaders, reviewGroups };
   }
 
   function csvCell(value) {
@@ -227,5 +206,5 @@
     return `"${safe.replace(/"/g, '""')}"`;
   }
 
-  root.HvacControlsTakeoff = { kinds, DEFAULT_POINTS, pointEstimate, EQUIPMENT_TAG_RE, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
+  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
 })(globalThis);
