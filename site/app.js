@@ -196,8 +196,12 @@
       if (indexPages.has(result.pageNumber)) {
         // The index table's "SHEET NO." column reads like a title-block field, and its rows
         // name other sheets. Keep a listed number only when that row describes the index page.
+        // A native page label, or a field value that isn't the index cell itself, is independent evidence.
         const ownRow = indexPages.get(result.pageNumber).get(sheetKey(sheet));
-        if (ownRow && !INDEX_PAGE_TITLE_RE.test(ownRow.title)) sheet = '';
+        const sameCell = (a, b) => a && b && a.every((value, i) => Math.abs(value - b[i]) < 0.5);
+        const labeled = nativeLabel && sheetKey(nativeLabel) === sheetKey(sheet);
+        const fromIndexCell = !labeled && (!field || !ownRow?.rect || sameCell(field.rect, ownRow.rect));
+        if (ownRow && fromIndexCell && !INDEX_PAGE_TITLE_RE.test(ownRow.title)) sheet = nativeLabel;
         result.categories = ['sheet_index'];
         result.inferredTitle = 'Drawing Index';
         result.classificationSource = 'index_page';

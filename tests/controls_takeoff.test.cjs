@@ -141,3 +141,17 @@ test('adds controls spec sections and sequence citations from specification page
   assert.deepEqual(report.rows.map((row) => row[0]), ['AHU-1']);
   assert.equal(report.rows[0][5], '23 09 93 (PDF p. 20); 23 09 93 (PDF p. 21)');
 });
+
+test('rejects decimal ratings without falling back to the integer part', () => {
+  const { normalizeTag } = globalThis.HvacControlsTakeoff;
+  const tags = (text) => [...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => normalizeTag(match[0]));
+  assert.deepEqual(tags('VFD 7.5 HP, VAV 2.5 TONS, AHU 1.5 IN, VAV-2.03'), ['VAV-2.03']);
+});
+
+test('marks a corrected OCR tag in a sequence specification as inferred', () => {
+  const report = buildTakeoff([drawing(7, 'M-601', 'MECHANICAL SCHEDULES', 'AHU-10', ['AHU-10'], ['schedule'])], [{
+    pageNumber: 20, text: 'AHU-1O START', tags: ['AHU-10'], inferredTags: ['AHU-10'], sourceFile: 'specs.pdf',
+    specification: { number: '23 09 93', title: 'SEQUENCE OF OPERATIONS FOR HVAC CONTROLS', heading: 'SECTION 23 09 93' }
+  }]);
+  assert.equal(report.rows[0][5], 'OCR match, verify: 23 09 93 (PDF p. 20)');
+});

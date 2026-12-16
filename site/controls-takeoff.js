@@ -17,8 +17,9 @@
   // Compound numbers (VAV-1-01, VAV-2.03) name separate units, so the suffix is part of the tag.
   const tagNumber = '\\d{1,4}[A-Z]?(?:[-.]\\d{1,3}[A-Z]?)?';
   const notQuantity = '(?!\\s*(?:(?:CFM|GPM|MBH|BTUH|TONS?|HP|KW|VOLTS?|V|PH|HZ|IN|LBS?|SF|FT)\\b|[%"\'°]|[X/]\\s*\\d))';
-  const EQUIPMENT_TAG_RE = new RegExp('\\b(?:(' + equipmentFamilies + ')-' + tagNumber +
-    '|(' + spacedFamilies + ')[ \\t]?' + tagNumber + notQuantity + ')\\b', 'gi');
+  // "(?![-.]\d)" stops backtracking: rejecting "VFD 7.5 HP" must not leave "VFD 7".
+  const EQUIPMENT_TAG_RE = new RegExp('\\b(?:(' + equipmentFamilies + ')-' + tagNumber + '(?![-.]\\d)' +
+    '|(' + spacedFamilies + ')[ \\t]?' + tagNumber + '(?![-.]\\d)' + notQuantity + ')\\b', 'gi');
   // "AHU 1", "ahu1" and "AHU-1" are one tag.
   const normalizeTag = (text) => text.toUpperCase().replace(/^([A-Z]+)[ \t]*-?[ \t]*(?=O?\d)/, '$1-');
   const sequence = /\b(?:SEQUENCES? OF OPERATIONS?|CONTROLS? SEQUENCES?)\b/i;
@@ -179,7 +180,7 @@
       for (const tag of new Set(page.tags || [])) {
         if (!equipment.has(tag)) continue;
         equipment.get(tag).push({ page: reference, pageNumber: page.pageNumber, existing: false, demolition: false,
-          kinds: ['sequence'], inferred: false, text: page.text });
+          kinds: ['sequence'], inferred: page.inferredTags?.includes(tag) || false, text: page.text });
       }
     }
 
