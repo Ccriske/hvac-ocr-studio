@@ -1305,8 +1305,13 @@
 
   async function runJob(files, isSample = false) {
     if (state.controller) return;
-    if (!window.pdfjsLib || !window.PDFLib || !window.HvacSheetNavigation || !window.HvacOcrPreflight) {
-      showError('The PDF tools did not load. Check your connection, then reload this page.');
+    if (!window.pdfjsLib || !window.PDFLib) {
+      const missing = [!window.pdfjsLib && 'cdnjs.cloudflare.com', !window.PDFLib && 'cdn.jsdelivr.net'].filter(Boolean);
+      showError(`The PDF tools did not load from ${missing.join(' and ')}. Check your connection, then reload this page.`);
+      return;
+    }
+    if (!window.HvacSheetNavigation || !window.HvacOcrPreflight || !window.HvacBom) {
+      showError('Part of the app is out of date in this browser. Press Ctrl+F5 to reload it.');
       return;
     }
 
