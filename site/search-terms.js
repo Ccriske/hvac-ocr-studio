@@ -17,7 +17,7 @@
     { term: 'Conduit', pattern: /\b(?:CONDUITS?|RACEWAYS?)\b/i },
     { term: 'Rigid / EMT',
       pattern: /\bEMT\b|\b(?:RMC|IMC|GRC)\b|\bRIGID\s+(?:(?:GALVANIZED|STEEL|METAL|METALLIC|ALUMINUM|PVC|NONMETALLIC)\s+){0,2}(?:CONDUITS?|RACEWAYS?)\b|\bELECTRICAL\s+METALLIC\s+TUBING\b/i },
-    { term: 'CO2', anywhere: true, pattern: /\b(?:CO2|CO₂|CARBON\s+DIOXIDE)\b/i },
+    { term: 'CO2', anywhere: true, pattern: /\b(?:CO2|CARBON\s+DIOXIDE)\b|\bCO₂(?![\w₀-₉])/i },
     { term: 'Pressure independent valve', anywhere: true,
       pattern: /\bPRESSURE[\s-]+INDEPENDENT\b|\bPI(?:B)?CVS?\b/i },
     { term: 'Explosion-proof', anywhere: true,
@@ -45,7 +45,11 @@
   function scan(text, { controlsPage = false, controlsLine = () => false } = {}) {
     const hits = [];
     const perTerm = new Map();
+    const seenLines = new Map();
     for (const line of lines(text)) {
+      // The same callout can appear more than once on a sheet; occurrence says which copy this is.
+      const occurrence = seenLines.get(line) || 0;
+      seenLines.set(line, occurrence + 1);
       const lineInScope = controlsPage || controlsLine(line);
       for (const { term, pattern, anywhere, skip } of terms) {
         if (!anywhere && !lineInScope) continue;
@@ -54,7 +58,7 @@
         const count = perTerm.get(term) || 0;
         if (count >= MAX_PER_PAGE) continue;
         perTerm.set(term, count + 1);
-        hits.push({ term, phrase: match[0], excerpt: line });
+        hits.push({ term, phrase: match[0], excerpt: line, occurrence });
       }
     }
     return hits;

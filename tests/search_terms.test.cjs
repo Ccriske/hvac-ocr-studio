@@ -46,6 +46,13 @@ test('reports trade-wide words only where controls work is in play', () => {
   assert.deepEqual(found(bas, { controlsLine: (line) => /\bBAS\b/.test(line) }), ['Conduit: CONDUIT']);
 });
 
+test('matches the subscript CO₂ spelling and numbers repeated callouts', () => {
+  assert.deepEqual(found('DUCT MOUNTED CO₂ SENSOR.'), ['CO2: CO₂']);
+  assert.deepEqual(found('CO₂, RH AND TEMP'), ['CO2: CO₂']);
+  const hits = scan('CO2 SENSOR\nAHU-1\nCO2 SENSOR');
+  assert.deepEqual(hits.map((hit) => hit.occurrence), [0, 1]);
+});
+
 test('caps repeated hits for one term on a page', () => {
   const text = Array.from({ length: 12 }, (_, i) => `${i + 1}. CONTROLLER FAILURE ALARM ${i}.`).join('\n');
   assert.equal(scan(text, { controlsPage: true }).length, 6);

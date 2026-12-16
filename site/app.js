@@ -547,7 +547,7 @@
       .replace(/[‐‑–—-]/g, '\\s*[-‐‑–—]\\s*').replace(/['’]/g, "['’]").replace(/\s+/g, '\\s+');
     const ranges = (request) => {
       const phrase = new RegExp('(?<!\\w)' + pattern(request.phrase) + '(?!\\w)', 'gi');
-      const context = request.excerpt && text.match(new RegExp(pattern(request.excerpt), 'i'));
+      const context = request.excerpt && [...text.matchAll(new RegExp(pattern(request.excerpt), 'gi'))][request.occurrence || 0];
       const hits = [...(context ? context[0] : text).matchAll(phrase)];
       if (!hits.length || (hits.length !== 1 && !context && !request.allowRepeated) ||
           (request.requireContext && !context && request.phrase.length < 18)) return [];
@@ -670,7 +670,7 @@
     // Added last, so a line that is already a BAS note keeps that highlight.
     for (const result of results) {
       for (const hit of result.searchHits || []) {
-        add(result.pageNumber, { phrase: hit.phrase, excerpt: hit.excerpt, subject: 'Search: ' + hit.term,
+        add(result.pageNumber, { phrase: hit.phrase, excerpt: hit.excerpt, occurrence: hit.occurrence, subject: 'Search: ' + hit.term,
           comment: hit.excerpt, target: hit, color: SEARCH_MARKER });
       }
     }
