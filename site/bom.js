@@ -32,7 +32,8 @@
   const typical = {
     AHU: { controller: 1, datSensor: 1, matSensor: 1, ratSensor: 1, staticSensor: 1, filterDp: 1, freezestat: 1, damperAct: 2, valveAct: 1, status: 1 },
     RTU: { integration: 1, zoneTemp: 1, datSensor: 1, filterDp: 1 },
-    VAV: airTerminal,
+    VAV: airTerminal, VAVRH: airTerminal, VVRH: airTerminal, VVR: airTerminal, CAV: airTerminal,
+    FPB: { ...airTerminal, startStop: 1, status: 1 },
     FPVAV: { ...airTerminal, startStop: 1, status: 1 },
     FCU: { controller: 1, zoneTemp: 1, valveAct: 1, startStop: 1 },
     EF: fan, SF: fan, RF: fan,
@@ -47,7 +48,7 @@
     CRAC: { integration: 1, humidity: 1 }, CRAH: { integration: 1, humidity: 1 },
     VFD: { integration: 1 },
     FSD: { damperAct: 1 },
-    WRH: { valveAct: 1 }, FTR: { valveAct: 1 }, CV: { valveAct: 1 }
+    WRH: { valveAct: 1 }, FTR: { valveAct: 1 }, CV: { valveAct: 1 }, CD: { damperAct: 1 }
   };
 
   const headers = ['Type', 'Item', 'Units', 'Qty each', 'Total', 'Basis', 'Shown on', 'Tags'];
@@ -82,8 +83,29 @@
     return found;
   }
 
+  // A control valve or damper schedule row ("CV-03 HOT WATER VVRH-03") already counts the
+  // valve or actuator for the unit it serves, so that unit's typical one is not added again.
+  const tagged = { CV: 'valveAct', CD: 'damperAct' };
+  function servedDevices(pages) {
+    const served = new Map();
+    for (const page of pages.values()) {
+      for (const line of page.text.split(/[\r\n]+/)) {
+        const tags = [...line.matchAll(tagPattern())].map((match) => root.HvacControlsTakeoff.normalizeTag(match[0]));
+        const device = tagged[tags[0]?.split('-')[0]];
+        if (!device) continue;
+        for (const tag of tags.slice(1)) {
+          if (tag.split('-')[0] in tagged) continue;
+          if (!served.has(tag)) served.set(tag, new Map());
+          if (!served.get(tag).has(device)) served.get(tag).set(device, tags[0]);
+        }
+      }
+    }
+    return served;
+  }
+
   function buildBom(units, pages) {
     const rows = [];
+    const served = servedDevices(pages);
     const byFamily = new Map();
     for (const unit of units) {
       if (!byFamily.has(unit.family)) byFamily.set(unit.family, []);
@@ -92,17 +114,26 @@
     for (const [family, members] of [...byFamily].sort(([a], [b]) => a.localeCompare(b))) {
       const tags = members.map((unit) => unit.tag);
       const scheduled = [...new Set(members.map((unit) => unit.anchor.page.replace(/ \(PDF p\. \d+\)$/, '')))];
+      // Control valves and dampers are devices already: their schedule row is the BOM line.
+      if (family in tagged) {
+        rows.push([family, devices[tagged[family]][0], members.length, 1, members.length, 'Drawings', scheduled.join('; '), tags.join(', ')]);
+        continue;
+      }
       rows.push([family, 'Equipment', members.length, 1, members.length, 'Drawings', scheduled.join('; '), tags.join(', ')]);
       const evidence = new Map(members.map((unit) => [unit.tag, evidenceFor(unit, pages)]));
       const base = typical[family] || {};
       const extra = [...new Set([...evidence.values()].flatMap((found) => [...found.keys()]))].filter((id) => !(id in base));
       for (const id of [...Object.keys(base), ...extra]) {
-        const shownBy = members.filter((unit) => evidence.get(unit.tag).has(id));
-        const units = id in base ? members : shownBy;
+        const covered = members.filter((unit) => served.get(unit.tag)?.has(id));
+        const open = members.filter((unit) => !covered.includes(unit));
+        if (id in base && !open.length) continue;
+        const shownBy = open.filter((unit) => evidence.get(unit.tag).has(id));
+        const units = id in base ? open : shownBy;
         const each = base[id] || 1;
         const sheets = [...new Set(shownBy.flatMap((unit) => [...evidence.get(unit.tag).get(id)]))];
-        const basis = !(id in base) || shownBy.length === members.length ? 'Drawings'
-          : shownBy.length ? `Drawings for ${shownBy.length} of ${members.length}, rest typical, verify` : 'Typical, verify';
+        const basis = (!(id in base) || shownBy.length === units.length ? 'Drawings'
+          : shownBy.length ? `Drawings for ${shownBy.length} of ${units.length}, rest typical, verify` : 'Typical, verify') +
+          (covered.length ? `. ${covered.length} more counted under ${tagged.CV === id ? 'CV' : 'CD'} tags` : '');
         rows.push([family, devices[id][0], units.length, each, units.length * each, basis, sheets.join('; '),
           units.map((unit) => unit.tag).join(', ')]);
       }

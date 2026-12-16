@@ -58,3 +58,15 @@ test('credits devices to the equipment type that leads the line', () => {
   assert.equal(row(bom, 'AHU', 'Duct static pressure sensor')[5], 'Drawings');
   assert.equal(row(bom, 'VFD', 'Duct static pressure sensor'), undefined);
 });
+
+test('does not count a unit valve twice when a control valve schedule serves it', () => {
+  const sheets = new Map([[3, { label: 'M-601', text: 'CV-01 HOT WATER VVRH-01 CCV, 2-WAY\nCV-02 HOT WATER VVRH-02\nCD-01 OUTSIDE AIR DOAS-01' }]]);
+  const vvrh = (tag) => ({ ...unit(tag, 'VVRH', []), family: 'VVRH' });
+  const bom = buildBom([vvrh('VVRH-01'), vvrh('VVRH-02'), vvrh('VVRH-03'), { ...unit('CV-01', 'CV', []), family: 'CV' }], sheets);
+  assert.deepEqual(row(bom, 'VVRH', 'Control valve and actuator').slice(2, 6),
+    [1, 1, 1, 'Typical, verify. 2 more counted under CV tags']);
+  assert.deepEqual(row(bom, 'CV', 'Control valve and actuator').slice(4, 6), [1, 'Drawings']);
+  assert.equal(row(bom, 'CV', 'Equipment'), undefined);
+  const doas = buildBom([{ ...unit('DOAS-01', 'DOAS', []), family: 'DOAS' }], sheets);
+  assert.equal(row(doas, 'DOAS', 'Damper actuator'), undefined);
+});

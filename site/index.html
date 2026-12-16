@@ -17,8 +17,6 @@
   <script defer src="./spec-review.js"></script>
   <script defer src="./controls-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
-  <script defer src="./term-search.js"></script>
-  <script defer src="./exclusions.js"></script>
   <script defer src="./set-compare.js"></script>
   <script defer src="./bom.js"></script>
   <script defer src="./workbook.js"></script>
@@ -45,20 +43,6 @@
           <button id="btnChoose" class="secondary" type="button">Choose PDFs</button>
         </div>
         <ul id="selectedFiles" class="file-list" aria-label="Selected PDFs" hidden></ul>
-        <details id="termPanel" class="terms">
-          <summary>Find terms <span id="termCount" class="muted"></span></summary>
-          <p class="note">Studio bookmarks and highlights every page where a term appears. Put one term per line, and use <code>|</code> for alternate wording: <code>liquidated damages | LD</code>.</p>
-          <label for="termInput" class="sr-only">Search terms</label>
-          <textarea id="termInput" rows="6" spellcheck="false" placeholder="warranty | guarantee&#10;BACnet&#10;liquidated damages | LD"></textarea>
-          <div class="term-options">
-            <label>Add preset
-              <select id="termPreset"><option value="">Choose…</option></select>
-            </label>
-            <label><input id="termWholeWord" type="checkbox" checked> Whole words</label>
-            <label><input id="termCase" type="checkbox"> Match case</label>
-            <label><input id="termRegex" type="checkbox"> Regular expressions</label>
-          </div>
-        </details>
         <details id="comparePanel" class="terms">
           <summary>Compare with a previous set <span id="compareCount" class="muted"></span></summary>
           <p class="note">Choose the earlier issue of the same documents, such as the bid set before an addendum. Studio lists controls tags, plan notes, spec sections, and spec requirements that were added or removed. Use PDFs with selectable text.</p>
@@ -121,22 +105,12 @@
             <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
             <button id="btnDownloadBom" class="secondary" type="button" hidden>Download BOM CSV</button>
           </section>
-          <section id="proposalGroup" class="deliverable" aria-labelledby="forProposal" hidden>
-            <h3 id="forProposal">Proposal</h3>
-            <p>Draft exclusions and clarifications, each with its source</p>
-            <button id="btnCopyExclusions" class="secondary" type="button">Copy draft exclusions</button>
-          </section>
         </div>
         <p id="resultWarning" class="warning" hidden></p>
-        <p id="termSummary" class="handoff" hidden></p>
         <p id="changeSummary" class="changes" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Process another set</button>
-          <details class="reports">
-            <summary>Review processing details</summary>
-            <button id="btnDownloadJson" class="text-button" type="button">Download JSON report</button>
-          </details>
         </div>
       </section>
       <p id="processingError" role="alert" class="error" hidden></p>

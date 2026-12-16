@@ -76,3 +76,8 @@ test('treats a controls sheet as controls context for closeout notes', () => {
   assert.deepEqual(scanBidNotes(text, true), []);
   assert.deepEqual(scanBidNotes(text, true, true).map(({ phrase }) => phrase), ['GRAPHICS', 'TREND LOGS']);
 });
+
+test('skips a bare schedule column heading as an integration note', () => {
+  assert.deepEqual(scanBidNotes('TAG\nSYSTEM\nINTERLOCK\nCD-01 OUTSIDE AIR DOAS-01', true), []);
+  assert.equal(scanBidNotes('EF-2 INTERLOCKED WITH AHU-1 OCCUPIED STATUS', true)[0].label, 'Integration');
+});
