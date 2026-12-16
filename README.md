@@ -19,7 +19,7 @@
 
 Open **Bid Review → Possible plan / spec discrepancies**. Each item has a plans bookmark and a specifications bookmark for the two cited statements. The JSON report includes both excerpts and their source page numbers.
 
-The comparison checks explicit requirements for BAS wiring in conduit, BAS network protocols, and BAS trend intervals. It skips recognized alternatives, conditions, and topics with multiple values on either side. A clear review list does not establish that the plans and specs agree. Verify which requirements apply and which document governs before bidding.
+The comparison checks explicit requirements for BAS wiring in conduit, BAS network protocols, BAS trend intervals, acceptable BAS manufacturers, who provides control power, the controls warranty period, and controls training hours. Warranty periods compare in months, so 1 year matches 12 months. It skips recognized alternatives, conditions, "or approved equal" and "minimum" language, training given per session, and topics with multiple values on either side. Manufacturer, warranty, and training statements count only in controls sections, on controls sheets, or when they name the BAS or controls contractor. A clear review list does not establish that the plans and specs agree. Verify which requirements apply and which document governs before bidding.
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
 

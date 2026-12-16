@@ -214,3 +214,66 @@ test('recognizes UFGS controls requirements for UMCS, cybersecurity and performa
     ['Closeout', '3.4 · Performance Verification Test']
   ]);
 });
+
+test('compares manufacturers, control power, warranty, and training between plans and specs', () => {
+  const plan = {
+    ...page(1, [
+      'Acceptable BAS manufacturers are Johnson Controls and Siemens.',
+      'Control power for all BAS panels shall be provided by Division 26.',
+      'The BAS contractor shall warrant the controls system for one (1) year.',
+      'Provide 16 hours of BAS operator training.'
+    ].join('\n'), ['M-701']),
+    inferredTitle: 'Mechanical Controls'
+  };
+  const spec = page(2, [
+    'SECTION 23 09 23',
+    'Acceptable manufacturers: Siemens, Honeywell, and Automated Logic.',
+    'Control power shall be furnished by the controls contractor.',
+    'The warranty period shall be two years from substantial completion.',
+    'Provide forty (40) hours of training for owner personnel.'
+  ].join('\n'));
+  identifySpecifications([plan, spec]);
+  const differences = compareRequirements([plan, spec]);
+  assert.deepEqual(differences.map((diff) => diff.title), [
+    'BAS manufacturers', 'Control power responsibility', 'Controls warranty period', 'Controls training hours'
+  ]);
+  const [makers, power, warranty, training] = differences;
+  assert.equal(makers.plans.value, 'Johnson Controls, Siemens');
+  assert.equal(makers.specifications.value, 'Automated Logic, Honeywell, Siemens');
+  assert.equal(power.plans.value, 'By electrical');
+  assert.equal(power.specifications.value, 'By mechanical / controls');
+  assert.equal(power.specifications.phrase, 'by the controls contractor');
+  assert.equal(warranty.plans.value, 12);
+  assert.equal(warranty.specifications.value, 24);
+  assert.equal(training.plans.phrase, '16 hours');
+  assert.equal(training.specifications.value, 40);
+});
+
+test('skips open-ended, equivalent, or split manufacturer, power, warranty, and training statements', () => {
+  const plan = {
+    ...page(1, [
+      'Acceptable BAS manufacturers are Johnson Controls and Siemens.',
+      'Control power shall be provided by Division 26.',
+      'The BAS shall be warranted for 12 months.',
+      'Provide 16 hours of BAS training.'
+    ].join('\n'), ['M-701']),
+    inferredTitle: 'Mechanical Controls'
+  };
+  const spec = page(2, [
+    'SECTION 23 09 23',
+    'Acceptable manufacturers are Siemens, Johnson Controls, or approved equal.',
+    'Control power shall be provided by Division 26 and extended by the controls contractor.',
+    'The warranty period shall be one year.',
+    'Provide a minimum of 24 hours of training.',
+    'Provide two 8 hour training sessions.'
+  ].join('\n'));
+  identifySpecifications([plan, spec]);
+  assert.deepEqual(compareRequirements([plan, spec]), []);
+});
+
+test('ignores manufacturer lists and warranties outside controls context', () => {
+  const plan = page(1, 'Acceptable fan manufacturers are Greenheck and Trane.\nPump warranty shall be 5 years.', ['M-401']);
+  const spec = page(2, 'SECTION 23 09 23\nAcceptable manufacturers are Siemens.\nThe warranty period shall be one year.');
+  identifySpecifications([plan, spec]);
+  assert.deepEqual(compareRequirements([plan, spec]), []);
+});
