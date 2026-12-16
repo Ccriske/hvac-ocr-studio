@@ -44,7 +44,7 @@ Open **Compare with an earlier set** and choose the earlier issue, such as the b
 
 ## How sheet identification works
 
-The app reads a drawing index or sheet list by finding its column headers and matching sheet numbers with titles on the same row. The printed value in a labeled title-block field takes precedence over nearby callouts. It matches using title-block text, PDF page labels, and distinctive headings. For sheets it cannot match to the index, it checks page headings and Division 23 section headings. A reference such as “See M-601” is treated as a reference, and conflicting or weak evidence can leave a page unclassified. When a set has a consistent labeled sheet-ID field, The app skips uncertain identities and avoids using body notes as sheet titles.
+The app reads a drawing index or sheet list by finding its column headers and matching sheet numbers with titles on the same row. The printed value in a labeled title-block field takes precedence over nearby callouts. It matches using title-block text, PDF page labels, and distinctive headings. For sheets it cannot match to the index, it checks page headings and Division 23 section headings. A reference such as “See M-601” is treated as a reference, and conflicting or weak evidence can leave a page unclassified. When a set has a consistent labeled sheet-ID field, the app skips uncertain identities and avoids using body notes as sheet titles.
 
 Browser OCR checks all four page edges on portrait and landscape sheets at 0°, 90°, 180°, and 270°. It also checks for explicitly labeled sheet numbers inside the page when edge text does not identify the sheet. Low-resolution scans, ambiguous sheet numbers, and text split across unusual layouts can still require review.
 
@@ -54,7 +54,7 @@ The app looks for usable selectable text, including text saved by OCR and text e
 
 ## Data handling
 
-The app processes PDFs in your browser. The app loads its PDF and OCR libraries from public CDNs and its typeface (Archivo) from Google Fonts. Project PDFs stay on your device.
+The app processes PDFs in your browser. It loads its PDF and OCR libraries from public CDNs and its typeface (Archivo) from Google Fonts. Project PDFs stay on your device.
 
 ## Branding
 
