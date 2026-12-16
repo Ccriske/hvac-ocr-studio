@@ -28,7 +28,7 @@ Sheets appear only when they have content, in this order:
 - **Summary**: documents, counts, and what each sheet holds.
 - **BOM**: see below. Each equipment type starts with a bold Equipment line listing its tags.
 - **Takeoff**: one row per equipment tag found on a schedule, schematic, sequence or points list, shaded by type. **Schedule data (verify)** lists ratings from the unit's own schedule row. Source columns cite the sheet and PDF page. **Typical, verify** marks a match from a labeled typical detail, and **OCR match, verify** a corrected OCR lookalike. The yellow **Verified quantity** and **BidTracer system or assembly** columns are for the estimator.
-- **Plan notes**, **Spec requirements**, **Search terms**, **Discrepancies** and **Changes**, each with the source sheet or section and PDF page.
+- **Plan notes**, **Spec requirements**, **Search terms**, **Discrepancies** and **Changes**, each with the source sheet or section and PDF page. Plan notes, spec requirements and search terms have a yellow **User note** column for the estimator.
 
 Every table has a frozen, filterable header and prints landscape at page width with the header repeated.
 

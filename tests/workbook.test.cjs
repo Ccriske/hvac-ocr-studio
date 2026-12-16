@@ -42,8 +42,10 @@ test('builds summary, counts, notes and discrepancy sheets', () => {
   assert.deepEqual(sheets.map((sheet) => sheet.name),
     ['Summary', 'Equipment counts', 'Takeoff', 'Plan notes', 'Spec requirements', 'Discrepancies']);
   assert.deepEqual(sheets[1].rows, [['AHU', 1, 'AHU-1'], ['VAV', 2, 'VAV-1-01, VAV-1-02']]);
-  assert.deepEqual(sheets[3].rows[0], ['Scope & trade responsibilities', 'M-701', 'SMOKE DETECTORS BY OTHERS', 'SMOKE DETECTORS BY OTHERS.', 4]);
+  assert.deepEqual(sheets[3].rows[0], ['Scope & trade responsibilities', 'M-701', 'SMOKE DETECTORS BY OTHERS.', '', 4]);
   assert.deepEqual(sheets[5].rows[0].slice(0, 2), ['BAS trend interval', '15 minutes']);
+  assert.deepEqual(sheets[4].rows[0], ['23 09 23 DDC', '1.3', 'Scope & responsibility',
+    'Control valves shall be furnished by the BAS contractor and installed by Division 23.', '', 12]);
 });
 
 test('uses the BOM in place of equipment counts when there is one', () => {
@@ -78,6 +80,6 @@ test('lists search term lines in the list order', () => {
   ];
   const sheet = bidReviewSheets({ results: pages, takeoff: { rows: [] }, specifications: { sections: [], differences: [] } })
     .find((item) => item.name === 'Search terms');
-  assert.deepEqual(sheet.rows, [['UPS', 'M-001', 'UPS FOR BAS PANEL', 1], ['Bid bond', '00 21 13', 'Bid bond of 5 percent.', 3],
-    ['Training', 'M-601', 'PROVIDE 8 HOURS OF TRAINING', 2]]);
+  assert.deepEqual(sheet.rows, [['UPS', 'M-001', 'UPS FOR BAS PANEL', '', 1], ['Bid bond', '00 21 13', 'Bid bond of 5 percent.', '', 3],
+    ['Training', 'M-601', 'PROVIDE 8 HOURS OF TRAINING', '', 2]]);
 });
