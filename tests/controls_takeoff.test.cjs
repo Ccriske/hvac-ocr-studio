@@ -108,3 +108,13 @@ test('reads ratings from the schedule row', () => {
   const ahu = report.rows.find((row) => row[0] === 'AHU-1');
   assert.deepEqual(ahu.slice(0, 3), ['AHU-1', 'AHU', '4500 CFM; 2.5 IN.WG; 45 GPM; 10 HP']);
 });
+
+test('keeps compound tags separate and reads unhyphenated tags for long families', () => {
+  const { normalizeTag } = globalThis.HvacControlsTakeoff;
+  const tags = (text) => [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => normalizeTag(match[0])))];
+  assert.deepEqual(tags('VAV-1-01 VAV-1-02 VAV 2-14 VAV-2.03 AHU1 AHU 1 RTU-1A EF-1.1'),
+    ['VAV-1-01', 'VAV-1-02', 'VAV-2-14', 'VAV-2.03', 'AHU-1', 'RTU-1A', 'EF-1.1']);
+  assert.deepEqual(tags('VAV 650 CFM, RTU 15 TONS, VFD 10HP, VAV 1/2" tube, VAV 6x10, P 1, B 1, CH 2'), []);
+  assert.equal(scheduleData('VAV-1-01 300 CFM\nVAV-1 900 CFM', 'VAV-1'), '900 CFM');
+  assert.equal(scheduleData('AHU 1 5,000 CFM', 'AHU-1'), '5,000 CFM');
+});

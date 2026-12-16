@@ -11,7 +11,16 @@
   };
 
   const equipmentFamilies = 'AHU|RTU|VAV|FPVAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|ASD|FTR|CUH|DDCP|HWP|HWB|WRH|CV|CD|B|P';
-  const EQUIPMENT_TAG_RE = new RegExp('\\b(' + equipmentFamilies + ')-\\d{1,4}[A-Z]?\\b', 'gi');
+  // Families that are safe to read without a hyphen ("AHU 1", "VAV2-14"). Short ones such as
+  // B, P, CH or SF also appear in notes, pipe labels and areas, so they need the hyphen.
+  const spacedFamilies = 'AHU|RTU|VAV|FPVAV|FCU|HRV|ERV|DOAS|MAU|ACU|EUH|GUH|CRAC|CRAH|VFD|FTR|CUH|DDCP|HWP|HWB|WRH';
+  // Compound numbers (VAV-1-01, VAV-2.03) name separate units, so the suffix is part of the tag.
+  const tagNumber = '\\d{1,4}[A-Z]?(?:[-.]\\d{1,3}[A-Z]?)?';
+  const notQuantity = '(?!\\s*(?:(?:CFM|GPM|MBH|BTUH|TONS?|HP|KW|VOLTS?|V|PH|HZ|IN|LBS?|SF|FT)\\b|[%"\'°]|[X/]\\s*\\d))';
+  const EQUIPMENT_TAG_RE = new RegExp('\\b(?:(' + equipmentFamilies + ')-' + tagNumber +
+    '|(' + spacedFamilies + ')[ \\t]?' + tagNumber + notQuantity + ')\\b', 'gi');
+  // "AHU 1", "ahu1" and "AHU-1" are one tag.
+  const normalizeTag = (text) => text.toUpperCase().replace(/^([A-Z]+)[ \t]*-?[ \t]*(?=O?\d)/, '$1-');
   const sequence = /\b(?:SEQUENCES? OF OPERATIONS?|CONTROLS? SEQUENCES?)\b/i;
   const points = /\b(?:POINTS? LISTS?|POINTS? SCHEDULES?)\b/i;
   const schematic = /\b(?:(?:CONTROLS?|DDC|BAS|WIRING)\s+(?:DIAGRAMS?|SCHEMATICS?))\b/i;
@@ -88,7 +97,7 @@
 
   // Ratings printed on the same schedule row as the tag, e.g. "4500 CFM; 10 HP".
   function scheduleData(text, tag) {
-    const pattern = new RegExp('(?<![\\w-])' + tag.replace(/-/, '\\s*-\\s*') + '(?![\\w])', 'i');
+    const pattern = new RegExp('(?<![\\w-])' + tag.replace('.', '\\.').replace(/-/, '[ \\t]*-?[ \\t]*') + '(?![\\w]|[-.]\\d)', 'i');
     const values = [];
     for (const line of text.split(/\r?\n/)) {
       if (!pattern.test(line)) continue;
@@ -123,7 +132,7 @@
         typicalByFamily.get(family).push({ kind, page, pageNumber: result.pageNumber });
       }
       const existingTags = new Set([...result.text.matchAll(new RegExp(String.raw`\(\s*E\s*\)\s*` + EQUIPMENT_TAG_RE.source, 'gi'))]
-        .map((match) => match[0].replace(/^.*?\)\s*/s, '').toUpperCase()));
+        .map((match) => normalizeTag(match[0].replace(/^.*?\)\s*/s, ''))));
       const demolition = /\b(?:DEMO|DEMOLITION)\b/i.test(result.inferredTitle);
       const kinds = evidence.map((item) => item.kind);
       for (const tag of new Set(result.tags)) {
@@ -132,7 +141,7 @@
           page, pageNumber: result.pageNumber, existing: existingTags.has(tag), demolition, kinds,
           inferred: result.inferredTags?.includes(tag) || false, text: result.text
         });
-        const key = tag.replace(/-0+(?=\d)/, '-');
+        const key = tag.replace(/([-.])0+(?=\d)/g, '$1');
         if (!variations.has(key)) variations.set(key, new Set());
         variations.get(key).add(tag);
       }
@@ -167,7 +176,7 @@
         ].filter(Boolean).join('; ');
       };
       const review = [];
-      const related = [...variations.get(tag.replace(/-0+(?=\d)/, '-'))].filter((candidate) => candidate !== tag);
+      const related = [...variations.get(tag.replace(/([-.])0+(?=\d)/g, '$1'))].filter((candidate) => candidate !== tag);
       if (related.length) {
         const variants = related.map((candidate) => ({ tag: candidate, source: firstSchedule(equipment.get(candidate)) }));
         review.push(`Check tag against ${variants.map((variant) => `${variant.tag} at ${variant.source.page}`).join('; ')}.`);
@@ -206,5 +215,5 @@
     return `"${safe.replace(/"/g, '""')}"`;
   }
 
-  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
+  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, normalizeTag, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
 })(globalThis);

@@ -7,7 +7,7 @@
   }
 
   // Regex extractors
-  const { EQUIPMENT_TAG_RE, buildTakeoff, csvCell } = HvacControlsTakeoff;
+  const { EQUIPMENT_TAG_RE, normalizeTag, buildTakeoff, csvCell } = HvacControlsTakeoff;
   const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const MARKER = [1, 0.85, 0];
@@ -50,7 +50,7 @@
   }
 
   function extractTags(text) {
-    return [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => match[0].toUpperCase()))].sort();
+    return [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => normalizeTag(match[0])))].sort();
   }
 
   const TITLE_CATEGORIES = [
@@ -631,7 +631,7 @@
         page.cleanup();
       }
       classifyDocument(results, layouts);
-      const lookalikes = results.map((result) => [...result.text.matchAll(EQUIPMENT_LOOKALIKE_RE)].map((match) => match[0].toUpperCase()));
+      const lookalikes = results.map((result) => [...result.text.matchAll(EQUIPMENT_LOOKALIKE_RE)].map((match) => normalizeTag(match[0])));
       const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
       for (let i = 0; i < results.length; i++) {
         const result = results[i];
