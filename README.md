@@ -64,4 +64,5 @@ The header uses the [EMCOR logo from EMCOR Group’s SEC filing](https://www.sec
 - GitHub Pages deploys the static files in `site/` from `main`. There is no build step.
 - For local development, run `python -m http.server 8000 --directory site` and open `http://localhost:8000`.
 - Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, and controls takeoff tests.
+- The Pages workflow runs these tests on every pull request and push to `main`, and deploys only if they pass.
 
