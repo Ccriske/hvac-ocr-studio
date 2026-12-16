@@ -74,7 +74,7 @@ Studio looks for usable selectable text, including text saved by OCR and text em
 
 ## Data handling
 
-Studio processes PDFs in your browser. The app loads its PDF and OCR libraries from public CDNs. Project PDFs stay on your device.
+Studio processes PDFs in your browser. The app loads its PDF and OCR libraries from public CDNs and its typeface (Archivo) from Google Fonts. Project PDFs stay on your device.
 
 ## Branding
 

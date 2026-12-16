@@ -1219,18 +1219,28 @@
     state.specificationsFile = output.sources.find((source) => source.role === 'specifications')?.name || '';
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
     state.exclusions = HvacExclusions.draftExclusions({ results: output.results, specifications: output.specifications });
-    el.btnCopyExclusions.hidden = !state.exclusions.length;
+    document.getElementById('proposalGroup').hidden = !state.exclusions.length;
     el.bidReviewHint.hidden = !output.specifications.differences.length && !output.takeoff.reviewGroups.length &&
       !output.results.some((page) => !page.specification && page.bidNotes.length);
     el.outputName.textContent = outputPdfName();
     const specPages = output.results.filter((page) => page.specification).length;
-    el.resultSummary.textContent = [
-      formatCount(output.results.length, 'page processed', 'pages processed'),
-      specPages ? formatCount(specPages, 'specification page') : '',
-      formatCount(new Set(output.takeoff.references.map((ref) => ref.pageNumber)).size, 'controls reference page'),
-      formatCount(output.indexLinks, 'index link'),
-      output.specifications.differences.length ? formatCount(output.specifications.differences.length, 'possible discrepancy', 'possible discrepancies') : ''
-    ].filter(Boolean).join(' · ');
+    // Counts read like the cells of a drawing title block: a short label over the value.
+    el.resultSummary.replaceChildren(...[
+      ['Pages', output.results.length],
+      ['Spec pages', specPages],
+      ['Controls sources', new Set(output.takeoff.references.map((ref) => ref.pageNumber)).size],
+      ['Takeoff tags', output.takeoff.rows.length],
+      ['Index links', output.indexLinks],
+      ['Possible discrepancies', output.specifications.differences.length]
+    ].filter(([label, value]) => value || label === 'Pages' || label === 'Takeoff tags').map(([label, value]) => {
+      const cell = document.createElement('div');
+      const term = document.createElement('dt');
+      const count = document.createElement('dd');
+      term.textContent = label;
+      count.textContent = value.toLocaleString();
+      cell.append(term, count);
+      return cell;
+    }));
     const review = output.results.flatMap((page) => page.indexRows).filter((row) => !row.page).length;
     const blank = output.results.filter((page) => !page.text.trim()).length;
     const warnings = [];
