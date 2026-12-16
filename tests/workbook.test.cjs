@@ -68,3 +68,16 @@ test('shades bands, bolds group rows and marks input columns', () => {
   assert.match(summary, /<c r="A1" t="inlineStr" s="8">/);
   assert.doesNotMatch(summary, /autoFilter|Print_Titles/);
 });
+
+test('lists search term lines in the list order', () => {
+  require('../site/search-terms.js');
+  const pages = [
+    { pageNumber: 2, sheets: ['M-601'], bidNotes: [], searchHits: [{ term: 'Training', excerpt: 'PROVIDE 8 HOURS OF TRAINING' }] },
+    { pageNumber: 3, sheets: [], specification: { number: '00 21 13' }, bidNotes: [], searchHits: [{ term: 'Bid bond', excerpt: 'Bid bond of 5 percent.' }] },
+    { pageNumber: 1, sheets: ['M-001'], bidNotes: [], searchHits: [{ term: 'UPS', excerpt: 'UPS FOR BAS PANEL' }] }
+  ];
+  const sheet = bidReviewSheets({ results: pages, takeoff: { rows: [] }, specifications: { sections: [], differences: [] } })
+    .find((item) => item.name === 'Search terms');
+  assert.deepEqual(sheet.rows, [['UPS', 'M-001', 'UPS FOR BAS PANEL', 1], ['Bid bond', '00 21 13', 'Bid bond of 5 percent.', 3],
+    ['Training', 'M-601', 'PROVIDE 8 HOURS OF TRAINING', 2]]);
+});

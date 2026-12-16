@@ -11,10 +11,11 @@
 ## In Bluebeam Revu
 
 - **Page labels** are the sheet numbers (M-601) and spec section pages (23 09 93-2), so thumbnails, page navigation and the Markups list show sheets instead of PDF page numbers.
-- **Markups list (Alt+L).** Each scheduled unit gets one green highlight on its schedule row, with Subject set to its type (`VAV tag`, `CV tag`) and the tag and schedule ratings in Comments. Sort or filter by Subject to count units by type. Yellow highlights mark controls sources, notes and spec requirements. All markups use author **HVAC OCR Studio**.
+- **Markups list (Alt+L).** Each scheduled unit gets one green highlight on its schedule row, with Subject set to its type (`VAV tag`, `CV tag`) and the tag and schedule ratings in Comments. Sort or filter by Subject to count units by type. Yellow highlights mark controls sources, notes and spec requirements. Blue highlights mark search terms, with Subject `Search: UPS`, `Search: NEMA` and so on. All markups use author **HVAC OCR Studio**.
 - **Bookmarks (Alt+B).**
   - **Equipment** groups every tag by type. Each tag opens at its schedule row, with its schedule, schematic, sequence and points list sheets beneath it.
   - **Bid Review** lists plan notes that change the controls price (responsibility, conduit and wiring, integration, closeout), possible plan and spec discrepancies, tag variants, existing or demolition scope, missing schedule matches, and items added since an earlier set.
+  - **Search Terms** lists every line with a word from the estimating search list, one group per term: UPS, lock, enclosure, NEMA, conduit, rigid / EMT, CO2, pressure independent valve, explosion-proof, workstation, laptop, PoE, outdoor rated, failure, bid bond, occupancy and training. Rare terms are found anywhere in the set. Words common to every trade (lock, enclosure, NEMA, conduit, EMT, workstation, outdoor rated, failure, occupancy, training) are found only on mechanical and controls sheets, Division 23 and 25 sections, or a line that names the BAS. Up to six lines per term per page.
   - **Controls Takeoff** lists source pages by type: schematics, sequences, points lists, equipment schedules, controls notes and controls spec sections.
   - **Mechanical Sheets**, **Controls Specification Review** and **Drawing Index** follow. Index rows link to their sheets.
 
@@ -27,7 +28,7 @@ Sheets appear only when they have content, in this order:
 - **Summary**: documents, counts, and what each sheet holds.
 - **BOM**: see below. Each equipment type starts with a bold Equipment line listing its tags.
 - **Takeoff**: one row per equipment tag found on a schedule, schematic, sequence or points list, shaded by type. **Schedule data (verify)** lists ratings from the unit's own schedule row. Source columns cite the sheet and PDF page. **Typical, verify** marks a match from a labeled typical detail, and **OCR match, verify** a corrected OCR lookalike. The yellow **Verified quantity** and **BidTracer system or assembly** columns are for the estimator.
-- **Plan notes**, **Spec requirements**, **Discrepancies** and **Changes**, each with the source sheet or section and PDF page.
+- **Plan notes**, **Spec requirements**, **Search terms**, **Discrepancies** and **Changes**, each with the source sheet or section and PDF page.
 
 Every table has a frozen, filterable header and prints landscape at page width with the header repeated.
 

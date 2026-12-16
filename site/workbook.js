@@ -235,6 +235,10 @@
       (page.bidNotes || []).map((note) => [note.title, sheetRef(page), note.bookmark, note.excerpt, page.pageNumber]));
     const specNotes = (specifications?.sections || []).flatMap((section) => [...section.notes.values()].map((note) =>
       [section.title, note.title, note.bookmark, note.excerpt, note.pageNumber]));
+    const termOrder = root.HvacSearchTerms?.terms || [];
+    const searchRows = results.flatMap((page) => (page.searchHits || []).map((hit) =>
+      [hit.term, sheetRef(page), hit.excerpt, page.pageNumber]))
+      .sort((a, b) => termOrder.indexOf(a[0]) - termOrder.indexOf(b[0]) || a[3] - b[3]);
     const discrepancies = (specifications?.differences || []).map(({ title, plans, specifications: spec }) => [
       title, describe(plans.value), plans.reference, plans.pageNumber, plans.excerpt,
       describe(spec.value), spec.reference, spec.pageNumber, spec.excerpt
@@ -248,6 +252,7 @@
       ...(takeoffRows.length ? [['Takeoff', 'One row per equipment tag with the sheets it appears on. Fill in the yellow columns for BidTracer.']] : []),
       ...(planNotes.length ? [['Plan notes', 'Notes on the drawings that change the controls price.']] : []),
       ...(specNotes.length ? [['Spec requirements', 'Requirements in the controls specification that change the price.']] : []),
+      ...(searchRows.length ? [['Search terms', 'Every line with a term from the estimating search list, such as UPS, NEMA or bid bond.']] : []),
       ...(discrepancies.length ? [['Discrepancies', 'Where the plans and specs state different requirements.']] : []),
       ...(changes ? [['Changes', 'Items added or removed since the earlier set.']] : [])
     ];
@@ -263,6 +268,7 @@
         ...(bomRows.length ? [['BOM lines', `${bomRows.length} (${typicalLines} typical, to verify)`]] : []),
         ['Plan notes', planNotes.length],
         ['Spec requirements', specNotes.length],
+        ['Search term lines', searchRows.length],
         ['Plan / spec discrepancies', discrepancies.length],
         ...(changes ? [['Changes since earlier set', `${changes.added.length} added, ${changes.removed.length} removed`]] : []),
         [],
@@ -286,6 +292,9 @@
     }
     if (specNotes.length) {
       sheets.push({ name: 'Spec requirements', headers: ['Section', 'Topic', 'Requirement', 'Excerpt', 'PDF page'], rows: specNotes, band: 0, widths: [28, 22, 36, 70, 10] });
+    }
+    if (searchRows.length) {
+      sheets.push({ name: 'Search terms', headers: ['Term', 'Sheet', 'Line', 'PDF page'], rows: searchRows, band: 0, widths: [24, 12, 90, 10] });
     }
     if (discrepancies.length) {
       sheets.push({ name: 'Discrepancies', rows: discrepancies, band: 0, widths: [24, 16, 12, 10, 56, 16, 12, 10, 56],
