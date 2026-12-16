@@ -42,7 +42,7 @@
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
     'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
-    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice',
+    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadWorkbook', 'btnCopyExclusions', 'btnDownloadJson', 'processingError', 'notice',
     'termPanel', 'termCount', 'termInput', 'termPreset', 'termWholeWord', 'termCase', 'termRegex', 'termSummary'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -1164,6 +1164,8 @@
     state.fileName = output.sources[0].name;
     state.specificationsFile = output.sources.find((source) => source.role === 'specifications')?.name || '';
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
+    state.exclusions = HvacExclusions.draftExclusions({ results: output.results, specifications: output.specifications });
+    el.btnCopyExclusions.hidden = !state.exclusions.length;
     el.bidReviewHint.hidden = !output.specifications.differences.length && !output.takeoff.reviewGroups.length &&
       !output.results.some((page) => !page.specification && page.bidNotes.length);
     el.outputName.textContent = outputPdfName();
@@ -1562,6 +1564,28 @@
       pages: state.results
     };
     triggerDownload(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `${baseStem()}_extracted.json`);
+  });
+
+  el.btnDownloadWorkbook.addEventListener('click', () => {
+    if (!state.results.length) return;
+    const sheets = HvacWorkbook.bidReviewSheets({
+      sources: state.sources, results: state.results, takeoff: state.takeoff, specifications: state.specifications,
+      termHits: state.termHits || [], exclusions: state.exclusions || []
+    });
+    triggerDownload(new Blob([HvacWorkbook.xlsx(sheets)], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    }), `${baseStem()}_bid_review.xlsx`);
+  });
+
+  el.btnCopyExclusions.addEventListener('click', async () => {
+    const text = HvacExclusions.exclusionsText(state.exclusions || []);
+    try {
+      await navigator.clipboard.writeText(text);
+      el.notice.textContent = `Copied ${state.exclusions.length} draft items. Edit them before they go in a proposal.`;
+    } catch {
+      triggerDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseStem()}_draft_exclusions.txt`);
+      el.notice.textContent = 'Clipboard unavailable, so the draft downloaded as a text file.';
+    }
   });
 
   el.btnDownloadTakeoff.addEventListener('click', () => {

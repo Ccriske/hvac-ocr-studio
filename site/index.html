@@ -15,6 +15,8 @@
   <script defer src="./controls-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
   <script defer src="./term-search.js"></script>
+  <script defer src="./exclusions.js"></script>
+  <script defer src="./workbook.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -92,7 +94,9 @@
         <p id="outputName" class="filename"></p>
         <div class="actions">
           <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
+          <button id="btnDownloadWorkbook" class="secondary" type="button">Download Excel workbook</button>
           <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
+          <button id="btnCopyExclusions" class="secondary" type="button" hidden>Copy draft exclusions</button>
         </div>
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>

@@ -7,7 +7,9 @@
 1. Drop the plan and specification PDFs into the same area, in any order, or use **Choose PDFs**. Select **Process**. A single plan set, specification volume, or combined PDF works too. Studio checks the content for sheet labels, drawing indexes, and specification sections. If it can’t identify a file, it asks you to choose its type.
 2. Studio checks each page for selectable text. If it recommends OCR, open the original PDF in Revu and use **Document → OCR**. Save the PDF and choose the saved copy in Studio. Use **Run OCR here** to process the flagged pages in your browser. The sample runs its browser OCR automatically.
 3. Select **Download PDF** and open it in Bluebeam Revu. Multi-file exports place plan and combined PDFs before separate specifications. The first PDF in the resulting order supplies the original bookmarks. Appended PDFs get Studio bookmarks. Keep the originals for their document-level navigation.
-4. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
+4. Select **Download Excel workbook** for one file to share with estimators and sales: a summary, the takeoff, equipment counts by type, draft exclusions, plan notes, spec requirements, possible discrepancies, and Find terms hits. PDF page numbers refer to the downloaded PDF.
+5. Select **Copy draft exclusions** to paste a numbered list of exclusions, clarifications, and inclusions into a proposal. See [Draft exclusions and clarifications](#draft-exclusions-and-clarifications).
+6. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
 
 ## Open the export in Bluebeam Revu
 
@@ -40,6 +42,16 @@ Select **Download takeoff CSV** for one row per equipment tag found on a schedul
 Equipment tags are highlighted when they are evidence for a Bid Review item. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
+
+## Draft exclusions and clarifications
+
+Studio turns its scope findings into a starting list for the proposal. Each item quotes and cites its sheet or section.
+
+- **Exclusions** come from notes that put an item by others, by the owner, or not in contract.
+- **Clarifications** come from furnish, install, and wiring splits, existing-system work, manufacturer requirements, and possible plan / spec discrepancies (with a blank for the basis of the bid).
+- **Inclusions** come from closeout requirements with a duration, such as a 2-year warranty or 16 hours of training.
+
+The list is a draft. Edit the wording and confirm the scope before it goes in a proposal.
 
 ## How sheet identification works
 
