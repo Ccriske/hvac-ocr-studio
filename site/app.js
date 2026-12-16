@@ -632,7 +632,7 @@
   }
 
   async function finishPdfNavigation(bytes, results, signal, previousSet = null) {
-    updateProgress(94, 'Matching the drawing index and sheet IDs...');
+    updateProgress(94, 'Matching sheets to the drawing index…');
     const { PDFDocument, PDFHexString, PDFName, moveTo, lineTo, closePath, fill, setFillingRgbColor,
       setGraphicsState } = window.PDFLib;
     const output = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -689,7 +689,7 @@
           requireContext: item.kind === 'Spec requirement' });
       }
       const bookmarkViews = new Map();
-      updateProgress(97, 'Linking bookmarks to highlighted evidence...');
+      updateProgress(97, 'Adding bookmarks and highlights…');
       for (const result of results) {
         signal.throwIfAborted();
         const requests = byPage.get(result.pageNumber) || [];
@@ -1110,7 +1110,7 @@
     const documents = [];
     let unreadablePages = 0;
     for (const [i, file] of files.entries()) {
-      updateProgress(90, `Reading previous set: ${file.name}…`);
+      updateProgress(90, `Reading earlier set: ${file.name}…`);
       let task;
       try {
         task = openPreview(new Uint8Array(await file.arrayBuffer()));
@@ -1181,7 +1181,7 @@
       await Promise.allSettled(previews.splice(0).map((task) => task.destroy()));
       if (!await confirmTypes(documents, signal)) return null;
       signal.throwIfAborted();
-      updateProgress(90, 'Building searchable PDF and bookmarks…');
+      updateProgress(90, 'Writing the PDF…');
       const ordered = [...documents].sort((a, b) => Number(a.role === 'specifications') - Number(b.role === 'specifications'));
       const results = [];
       let outPdf;
@@ -1262,7 +1262,7 @@
     el.resultWarning.hidden = !warnings.length;
     state.changes = output.changes;
     const changes = output.changes;
-    el.changeSummary.textContent = changes ? `Since the previous set: ${changes.added.length} added and ${changes.removed.length} removed. ` +
+    el.changeSummary.textContent = changes ? `Since the earlier set: ${changes.added.length} added and ${changes.removed.length} removed. ` +
       (changes.added.length ? 'See Bid Review → Added since previous set. ' : '') + 'The Excel workbook lists both.' +
       (changes.unreadablePages ? ` ${formatCount(changes.unreadablePages, 'page')} of the previous set had no selectable text and could not be compared.` : '') : '';
     el.changeSummary.hidden = !changes;

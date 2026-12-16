@@ -73,7 +73,7 @@ details summary { cursor: pointer; font-weight: 620; }
 .auxiliary summary, .text-button { min-height: 44px; padding: .55rem .2rem; }
 .text-button { color: var(--teal-dark); background: none; border: 0; text-decoration: underline; text-underline-offset: .17em; }
 .terms { margin-top: 1rem; border: 1px solid var(--line); border-radius: .5rem; padding: .2rem .8rem .8rem; }
-/* Find terms and Compare read as one list of options, not two separate boxes. */
+/* Optional settings below the drop zone. */
 .terms:has(+ .terms) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .terms + .terms { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
 .terms[open] summary { color: var(--teal-dark); }
