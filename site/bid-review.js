@@ -55,7 +55,7 @@
     const shortenTitle = (text) => {
       let title = text.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
       if (sheet && title.toUpperCase().startsWith(sheet.toUpperCase() + ' ')) title = title.slice(sheet.length);
-      title = title.replace(/^MECHANICAL(?:\s+HVAC)?(?:\s+CONTROLS?)?(?=[\s:–—-]|$)\s*/i, '');
+      title = title.replace(/^MECHANICAL(?:\s*(?:&|AND)\s*PLUMBING)?(?:\s+HVAC)?(?:\s+CONTROLS?)?(?=[\s:–—-]|$)\s*/i, '');
       title = title.replace(/^HVAC(?=[\s:–—-]|$)\s*/i, '');
       if (kind === 'sequence') title = title.replace(/^[A-Z]\s+(?=SEQUENCE OF OPERATION\b)/i, '');
       if (byKind[kind]) title = title.replace(byKind[kind], ' ');
@@ -100,6 +100,8 @@
         if (!match || (label !== 'Integration' && !action.test(joined))) continue;
         if (!own && !mechanical) continue;
         if (match.index >= lines[i].length && (!own || own.index >= lines[i].length)) continue;
+        // A bare "conduit" in a general mechanical note is about piping and ductwork coordination.
+        if (!own && label === 'Conduit' && /^(?:CONDUITS?|RACEWAYS?)$/i.test(match[0])) continue;
         if (!own && label === 'Conduit' && /\b(?:FIRE ALARM|LIGHTING|RECEPTACLES?|UTILIT(?:Y|IES)|BRANCH CIRCUITS?)\b/i.test(joined)) continue;
         if (!own && label === 'Responsibility' && (/^NIC$/i.test(match[0]) || !controlsItem.test(joined))) continue;
         if (!own && label === 'Closeout') continue;

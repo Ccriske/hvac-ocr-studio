@@ -81,3 +81,13 @@ test('skips a bare schedule column heading as an integration note', () => {
   assert.deepEqual(scanBidNotes('TAG\nSYSTEM\nINTERLOCK\nCD-01 OUTSIDE AIR DOAS-01', true), []);
   assert.equal(scanBidNotes('EF-2 INTERLOCKED WITH AHU-1 OCCUPIED STATUS', true)[0].label, 'Integration');
 });
+
+test('skips a general coordination note that only mentions conduit', () => {
+  assert.deepEqual(scanBidNotes('DUCTWORK, PIPING AND CONDUIT, AS SHOWN ON DRAWINGS, IS CONCEPTUAL AND SHALL BE FIELD VERIFIED.', true), []);
+  assert.equal(scanBidNotes('ALL BAS WIRING SHALL BE IN EMT CONDUIT.', true)[0].label, 'Conduit');
+});
+
+test('drops the shared discipline words from sheet bookmark titles', () => {
+  const page = { sheets: ['MP2.01'], inferredTitle: 'MECHANICAL & PLUMBING PLANS - DEMOLITION & NEW WORK - BASEMENT', text: '' };
+  assert.equal(bookmarkLabel(page), 'MP2.01 PLANS - DEMOLITION & NEW WORK - BASEMENT');
+});

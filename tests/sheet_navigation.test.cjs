@@ -92,3 +92,22 @@ test('labels pages by sheet number, spec section page, or source label', () => {
     { pageNumber: 7, sheets: [], pageLabel: '7' }
   ]), ['M-001', 'M-101', 'M-101 (2)', '23 09 93-1', '23 09 93-2', 'Cover', '7']);
 });
+
+test('reads one-digit sheet numbers with a decimal, such as MP2.03', () => {
+  const page = (id) => [
+    { text: 'SHEET NO.', x0: 900, y0: 600, x1: 950, y1: 608, baseline: 608, horizontal: true },
+    { text: id, x0: 900, y0: 625, x1: 960, y1: 643, baseline: 643, horizontal: true }
+  ];
+  const ids = ['MP0.00', 'MP2.01', 'MP2.03', 'M0.1'];
+  const layouts = ids.map((id) => ({ candidates: fieldCandidates(page(id), 1000, 700) }));
+  assert.deepEqual(resolveFields(layouts, new Map()).map((field) => field?.number), ids);
+  assert.equal(fieldCandidates(page('MP2'), 1000, 700).length, 0);
+});
+
+test('matches OCR variants of a sheet number', () => {
+  const { key } = globalThis.HvacSheetNavigation;
+  assert.equal(key('MP201'), key('MP2.01'));
+  assert.equal(key('MPO.00'), key('MP0.00'));
+  assert.equal(key('M - 101'), key('M101'));
+  assert.notEqual(key('MP2.01'), key('MP2.02'));
+});

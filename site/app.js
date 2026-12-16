@@ -12,6 +12,9 @@
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const MARKER = [1, 0.85, 0];
   const TAG_MARKER = [0.4, 0.85, 0.4];
+  const OCR_MAX_PIXELS = 6000;
+  // Rotated passes only look for title-block text, which is large enough at this size.
+  const OCR_ROTATED_PIXELS = 3600;
   const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
   const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDESXFG]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
   const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
@@ -66,7 +69,7 @@
     ['detail', /\bDETAILS?\b/i],
     ['general', /\b(?:NOTES|LEGEND|SYMBOLS|ABBREVIATIONS|COVER)\b/i]
   ];
-  const sheetKey = (number) => number.toUpperCase().replace(/[-–—\s]/g, '');
+  const sheetKey = (number) => HvacSheetNavigation.key(number);
   const textLines = (text) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
   function readSheetIndex(text) {
@@ -135,6 +138,12 @@
         }
         candidates.set(sheetKey(candidate.number), candidate.number);
       }
+      // OCR noise in a title block reads as short IDs ("H1", "S36"); a full sheet number wins.
+      const full = [...candidates].filter(([key]) => key.length >= 4);
+      if (full.length && full.length < candidates.size) {
+        candidates.clear();
+        for (const [key, number] of full) candidates.set(key, number);
+      }
       if (candidates.size === 1) return candidates.values().next().value;
       if (candidates.size) {
         const indexed = [...candidates].filter(([key]) => index?.has(key));
@@ -142,6 +151,13 @@
       }
     }
     return '';
+  }
+
+  // A cover or legend sheet often carries general notes beside its sheet index; scan the notes
+  // but not the index rows, whose titles ("CONTROLS") aren't notes.
+  function withoutIndexRows(result) {
+    const titles = new Set(result.indexRows.map((row) => row.title.toUpperCase()));
+    return textLines(result.text).filter((line) => !titles.has(line.toUpperCase()) && !INDEX_ROW_RE.test(line)).join('\n');
   }
 
   function classifyDocument(results, layouts) {
@@ -217,7 +233,8 @@
       }
       const indexed = index.get(sheetKey(sheet));
       if (indexed) {
-        if (!field) sheet = indexed.number;
+        // Keep the page's own reading when it is the fuller form ("MP2.01" over an index's "MP201").
+        if (!field && sheet.length <= indexed.number.length) sheet = indexed.number;
         result.inferredTitle = indexed.title;
         result.categories = categoriesForTitle(indexed.title, sheet);
         result.classificationSource = 'sheet_index';
@@ -292,6 +309,22 @@
     return frame;
   }
 
+  function scaledCanvas(source, factor) {
+    const out = document.createElement('canvas');
+    out.width = Math.round(source.width * factor);
+    out.height = Math.round(source.height * factor);
+    out.getContext('2d').drawImage(source, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  function scaleOcrLine(line, factor) {
+    const scale = (box) => {
+      for (const key of ['x0', 'y0', 'x1', 'y1']) box[key] *= factor;
+    };
+    scale(line.bbox);
+    for (const word of line.words) scale(word.bbox);
+  }
+
   function rotatedCanvas(source, turn) {
     const quarter = turn % 180;
     const rotated = document.createElement('canvas');
@@ -358,7 +391,9 @@
           workSignal.throwIfAborted();
           const info = pages[started++];
           const page = await pdfDoc.getPage(info.pageNum);
-          const scale = Math.min(190 / 72, 3600 / Math.max(info.pageW, info.pageH));
+          // Plots are often reduced (a 30x42 sheet printed to 11x17 or letter), so small print needs
+          // about 400 dpi; the pixel cap keeps full-size sheets within browser OCR memory.
+          const scale = Math.min(400 / 72, OCR_MAX_PIXELS / Math.max(info.pageW, info.pageH));
           const viewport = page.getViewport({ scale });
           const canvas = document.createElement('canvas');
           canvas.width = Math.ceil(viewport.width);
@@ -387,12 +422,15 @@
           const primaryTitle = identifySheet([], lines.filter((line) => line.edge).map((line) => line.text), '');
           const searchInterior = !primaryTitle && !readSheetIndex(main.text).size
             && !lines.slice(0, 6).some((line) => DIV23_SECTION_RE.test(line.text));
+          const shrink = Math.min(1, OCR_ROTATED_PIXELS / Math.max(width, height));
+          const small = shrink < 1 ? scaledCanvas(searchInterior ? canvas : frame, shrink) : searchInterior ? canvas : frame;
           for (const turn of [90, 180, 270]) {
             workSignal.throwIfAborted();
-            const rotated = rotatedCanvas(searchInterior ? canvas : frame, turn);
+            const rotated = rotatedCanvas(small, turn);
             const { data } = await recognize(rotated, '11');
             rotated.width = rotated.height = 0;
-            for (const line of collectOcrLines(data, width, height, turn)) {
+            for (const line of collectOcrLines(data, small.width, small.height, turn)) {
+              if (shrink < 1) scaleOcrLine(line, 1 / shrink);
               if (line.edge || (searchInterior && sheetCandidate(line.text)?.rank === 3)) {
                 line.edge = true;
                 lines.push(line);
@@ -668,7 +706,7 @@
         result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : /^(?:23|25) /.test(specNumber) ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
         result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
-          result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical,
+          scanBidNotes(result.categories.includes('sheet_index') ? withoutIndexRows(result) : result.text, result.mechanical,
           result.categories.some((c) => c === 'controls' || c === 'control_diagram' || c === 'sequence_of_ops'));
         const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
