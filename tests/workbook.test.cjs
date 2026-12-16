@@ -31,15 +31,17 @@ test('computes the standard CRC-32 and writes a valid zip directory', () => {
   const text = new TextDecoder().decode(bytes);
   assert.match(text, /<t xml:space="preserve">=cmd<\/t>/);
   assert.match(text, /A &amp; &lt;B&gt;/);
-  assert.match(text, /<c r="B2" s="2"><v>2<\/v><\/c>/);
+  assert.match(text, /<c r="B2" s="3"><v>2<\/v><\/c>/);
+  assert.match(text, /<c r="B3" s="2"\/>/);
+  assert.match(text, /_xlnm.Print_Titles/);
 });
 
 test('builds summary, counts, notes and discrepancy sheets', () => {
   const takeoff = { headers: ['Equipment tag', 'Type'], rows: [['AHU-1', 'AHU'], ['VAV-1-01', 'VAV'], ['VAV-1-02', 'VAV']] };
   const sheets = bidReviewSheets({ sources: [{ name: 'set.pdf', role: 'combined' }], results, takeoff, specifications });
   assert.deepEqual(sheets.map((sheet) => sheet.name),
-    ['Summary', 'Takeoff', 'Equipment counts', 'Plan notes', 'Spec requirements', 'Discrepancies']);
-  assert.deepEqual(sheets[2].rows, [['AHU', 1, 'AHU-1'], ['VAV', 2, 'VAV-1-01, VAV-1-02']]);
+    ['Summary', 'Equipment counts', 'Takeoff', 'Plan notes', 'Spec requirements', 'Discrepancies']);
+  assert.deepEqual(sheets[1].rows, [['AHU', 1, 'AHU-1'], ['VAV', 2, 'VAV-1-01, VAV-1-02']]);
   assert.deepEqual(sheets[3].rows[0], ['Scope & trade responsibilities', 'M-701', 'SMOKE DETECTORS BY OTHERS', 'SMOKE DETECTORS BY OTHERS.', 4]);
   assert.deepEqual(sheets[5].rows[0].slice(0, 2), ['BAS trend interval', '15 minutes']);
 });
@@ -48,6 +50,21 @@ test('uses the BOM in place of equipment counts when there is one', () => {
   const bom = { headers: ['Type', 'Item'], rows: [['AHU', 'Equipment']] };
   const takeoff = { headers: ['Equipment tag', 'Type'], rows: [['AHU-1', 'AHU']], bom };
   const sheets = bidReviewSheets({ results, takeoff, specifications });
-  assert.equal(sheets[2].name, 'BOM');
-  assert.deepEqual(sheets[2].rows, bom.rows);
+  assert.deepEqual(sheets.slice(1, 3).map((sheet) => sheet.name), ['BOM', 'Takeoff']);
+  assert.deepEqual(sheets[1].rows, bom.rows);
+});
+
+test('shades bands, bolds group rows and marks input columns', () => {
+  const sheet = { name: 'BOM', headers: ['Type', 'Item', 'Qty', 'Verified'], inputs: [3], band: 0,
+    group: (row) => row[1] === 'Equipment',
+    rows: [['AHU', 'Equipment', 1, ''], ['AHU', 'Controller', 1, ''], ['VAV', 'Controller', 2, '']] };
+  const text = new TextDecoder().decode(xlsx([sheet]));
+  assert.match(text, /<c r="B2" t="inlineStr" s="6">/);
+  assert.match(text, /<c r="C2" s="7"><v>1<\/v>/);
+  assert.match(text, /<c r="B3" t="inlineStr" s="2">/);
+  assert.match(text, /<c r="B4" t="inlineStr" s="4">/);
+  assert.match(text, /<c r="D3" s="12"\/>/);
+  const summary = new TextDecoder().decode(xlsx([{ name: 'Summary', summary: true, title: 'BAS takeoff', rows: [['Pages', 5]] }]));
+  assert.match(summary, /<c r="A1" t="inlineStr" s="8">/);
+  assert.doesNotMatch(summary, /autoFilter|Print_Titles/);
 });
