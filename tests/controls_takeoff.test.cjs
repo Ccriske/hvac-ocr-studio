@@ -118,3 +118,10 @@ test('keeps compound tags separate and reads unhyphenated tags for long families
   assert.equal(scheduleData('VAV-1-01 300 CFM\nVAV-1 900 CFM', 'VAV-1'), '900 CFM');
   assert.equal(scheduleData('AHU 1 5,000 CFM', 'AHU-1'), '5,000 CFM');
 });
+
+test('reads ratings from a schedule row that wraps onto the next line', () => {
+  const text = 'AHU-1 AIR HANDLER\n4500 CFM 2.5 IN.WG 45GPM 10 HP\nRTU-1 ROOFTOP UNIT\n6000 CFM 15TONS';
+  assert.equal(scheduleData(text, 'AHU-1'), '4500 CFM; 2.5 IN.WG; 45GPM; 10 HP');
+  assert.equal(scheduleData(text, 'RTU-1'), '6000 CFM; 15TONS');
+  assert.equal(scheduleData('EF-2 EXHAUST FAN\nVAV-1 650 CFM', 'EF-2'), '');
+});

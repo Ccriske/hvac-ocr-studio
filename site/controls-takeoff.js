@@ -96,12 +96,23 @@
   }
 
   // Ratings printed on the same schedule row as the tag, e.g. "4500 CFM; 10 HP".
+  // When the row wraps (tag and description on one line, ratings on the next),
+  // read up to two following lines until the next tag starts a new row.
   function scheduleData(text, tag) {
     const pattern = new RegExp('(?<![\\w-])' + tag.replace('.', '\\.').replace(/-/, '[ \\t]*-?[ \\t]*') + '(?![\\w]|[-.]\\d)', 'i');
+    const anyTag = new RegExp(EQUIPMENT_TAG_RE.source, 'i');
+    const lines = text.split(/\r?\n/);
     const values = [];
-    for (const line of text.split(/\r?\n/)) {
-      if (!pattern.test(line)) continue;
-      for (const [value] of line.matchAll(CAPACITY_RE)) values.push(value.replace(/\s+/g, ' ').toUpperCase());
+    const ratings = (line) => [...line.matchAll(CAPACITY_RE)].map(([value]) => value.replace(/\s+/g, ' ').toUpperCase());
+    for (let i = 0; i < lines.length; i++) {
+      if (!pattern.test(lines[i])) continue;
+      const own = ratings(lines[i]);
+      values.push(...own);
+      if (own.length) continue;
+      for (const next of lines.slice(i + 1, i + 3)) {
+        if (!next.trim() || anyTag.test(next)) break;
+        values.push(...ratings(next));
+      }
     }
     return [...new Set(values)].join('; ');
   }
