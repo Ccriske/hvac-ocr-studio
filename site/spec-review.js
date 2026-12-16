@@ -235,12 +235,89 @@
   const trends = new RegExp('\\b' + bas + '\\s+TREND(?:ING|\\s+LOGS?)?\\b', 'i');
   const conditional = /\b(?:EXCEPT|UNLESS|IF|WHERE|WITHIN|OUTDOORS?|ABOVE|BELOW|MECHANICAL ROOMS?|PLENUMS?|BACKBONE|FIELD BUS|FIELDBUS|SUBNETWORK|SEGMENT|EACH POINT|SELECTED POINTS)\b/i;
   const directive = /\b(?:SHALL|MUST|MAY|REQUIRED|PERMITTED|INSTALL|PROVIDE|USE)\b/i;
+  const controlsTopic = new RegExp('\\b' + bas + '\\b|\\b(?:TEMPERATURE\\s+)?CONTROLS?\\s+(?:SYSTEM|CONTRACTOR|SUBCONTRACTOR|WORK)\\b', 'i');
+  const numberWords = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5, SIX: 6, EIGHT: 8, TEN: 10, TWELVE: 12, SIXTEEN: 16,
+    TWENTY: 20, 'TWENTY-FOUR': 24, THIRTY: 30, 'THIRTY-TWO': 32, FORTY: 40, EIGHTY: 80 };
+  // The lookbehind keeps 1.5 or forty-eight from matching as 5 or eight.
+  const amount = '(?<![\\w.,-])(\\d+|' + Object.keys(numberWords).join('|') + ')(?:\\s*\\((\\d+)\\))?\\s*[- ]?\\s*';
+  const count = (word, digits) => Number(digits || numberWords[word.toUpperCase()] || word);
+  // Exclusions for open-ended or split values that cannot be compared one to one.
+  const openEnded = /\b(?:AT LEAST|AT MOST|MINIMUM|MAXIMUM|NOT LESS|UP TO|OR|EACH|PER|ADDITIONAL|EXTENDED)\b/i;
+  const manufacturers = [
+    ['Johnson Controls', /\b(?:JOHNSON CONTROLS(?: INC\.?)?|JCI|METASYS)\b/i],
+    ['Siemens', /\bSIEMENS\b/i],
+    ['Honeywell', /\bHONEYWELL\b/i],
+    ['Trane', /\bTRANE\b/i],
+    ['Schneider Electric', /\b(?:SCHNEIDER(?: ELECTRIC)?|ANDOVER)\b/i],
+    ['Automated Logic', /\b(?:AUTOMATED LOGIC|ALC)\b/i],
+    ['Distech', /\bDISTECH\b/i],
+    ['Alerton', /\bALERTON\b/i],
+    ['Delta Controls', /\bDELTA CONTROLS\b/i],
+    ['KMC', /\bKMC\b/i],
+    ['Reliable Controls', /\bRELIABLE CONTROLS\b/i]
+  ];
+  const manufacturerList = /\b(?:ACCEPTABLE|APPROVED|QUALIFIED)\s+(?:BAS\s+|DDC\s+|CONTROLS?\s+(?:SYSTEM\s+)?)?MANUFACTURERS?\b|\bMANUFACTURERS?\s+(?:SHALL\s+BE|ARE|IS|LIMITED TO)\b/i;
+  const controlPower = /\b(?:CONTROL\s+POWER|120\s*V(?:AC)?\s+(?:POWER|CIRCUITS?)\s+(?:FOR|TO)\s+(?:ALL\s+)?(?:BAS|DDC|CONTROLS?)\b|POWER\s+(?:FOR|TO)\s+(?:ALL\s+)?(?:BAS|DDC|CONTROLS?)\s+(?:PANELS?|CONTROLLERS?|DEVICES?))/i;
+  const powerParty = /\b(?:BY|UNDER|FURNISHED|PROVIDED|RESPONSIBILITY\s+OF)\s+(?:THE\s+)?(DIVISION\s*(2[3-6])|DIV\.?\s*(2[3-6])|(ELECTRICAL|MECHANICAL|TEMPERATURE\s+CONTROLS?|CONTROLS?|BAS)\s+(?:SUB)?CONTRACTOR)\b/gi;
+
+  const openManufacturers = /\b(?:APPROVED EQUAL|OR EQUAL|EQUIVALENT|BASIS OF DESIGN|SUBSTITUTIONS?)\b/i;
+  const listHeading = new RegExp(manufacturerList.source + '|\\bMANUFACTURERS?\\s*:', 'i');
+  const listMarker = /^(?:\d+|[A-Z])[.)]$/;
+  const namedManufacturers = (clause) =>
+    manufacturers.map(([name, pattern]) => [name, clause.match(pattern)]).filter(([, match]) => match);
+
+  function manufacturerFact(clause, controlsContext) {
+    if (!manufacturerList.test(clause) || (!controlsContext && !controlsTopic.test(clause)) ||
+        openManufacturers.test(clause)) return null;
+    const found = namedManufacturers(clause);
+    if (!found.length) return null;
+    const value = found.map(([name]) => name).sort().join(', ');
+    return { kind: 'manufacturer', value, phrase: found[0][1][0], excerpt: clause };
+  }
+
+  // Collects "Acceptable manufacturers:" followed by numbered or lettered items.
+  // An unrecognized maker or "approved equal" item drops the list, since the set would be incomplete.
+  function manufacturerLists(clauses, controlsContext) {
+    const facts = [];
+    let list = null;
+    let afterMarker = false;
+    const flush = () => {
+      if (list?.names.size) {
+        facts.push({ kind: 'manufacturer', value: [...list.names].sort().join(', '), phrase: list.phrase, excerpt: list.excerpt.join(' ') });
+      }
+      list = null;
+    };
+    for (const clause of clauses) {
+      if (listMarker.test(clause)) { afterMarker = true; continue; }
+      const item = afterMarker;
+      afterMarker = false;
+      if (list && item) {
+        const found = namedManufacturers(clause);
+        if (openManufacturers.test(clause)) list = null;
+        else if (found.length) {
+          found.forEach(([name]) => list.names.add(name));
+          list.excerpt.push(clause);
+          continue;
+        } else if (clause.length < 60 && !directive.test(clause)) list = null;
+      }
+      flush();
+      if (/:\W*$/.test(clause) && listHeading.test(clause) && !namedManufacturers(clause).length &&
+          !openManufacturers.test(clause) && (controlsContext || controlsTopic.test(clause))) {
+        list = { names: new Set(), phrase: clause.match(listHeading)[0], excerpt: [clause] };
+      }
+    }
+    flush();
+    return facts;
+  }
 
   function requirements(text, controlsContext) {
     const clauses = text.replace(/\r?\n\s*(?=(?:\d+\.\d+(?:\s|$)|[A-Z][.)]\s|\d+[.)]\s|PART\s+[123]\b))/g, '; ')
       .replace(/\s+/g, ' ').split(/(?<=[.!?;])\s+/);
-    const facts = [];
+    const facts = manufacturerLists(clauses, controlsContext);
     for (const clause of clauses) {
+      // Acceptable-manufacturer lists are often written without a directive verb.
+      const listed = clause.length <= 420 && !conditional.test(clause) && manufacturerFact(clause, controlsContext);
+      if (listed) facts.push(listed);
       if (clause.length > 420 || !directive.test(clause) || conditional.test(clause) ||
           /\b(?:OR EQUIVALENT|AS AN ALTERNATE|EITHER|AS INDICATED|AS SHOWN|AS REQUIRED|WHERE PERMITTED)\b/i.test(clause)) continue;
       if ((wiring.test(clause) || (controlsContext && controlWiring.test(clause))) &&
@@ -264,11 +341,44 @@
           if (seconds > 0) facts.push({ kind: 'trend', value: seconds, phrase, excerpt: clause });
         }
       }
+      const controlsClause = controlsContext || controlsTopic.test(clause);
+      if (controlsClause && /\bWARRANT(?:Y|IES|ED|S)?\b/i.test(clause) && !openEnded.test(clause)) {
+        const periods = [...clause.matchAll(new RegExp('\\b' + amount + '(YEARS?|MONTHS?)\\b', 'gi'))];
+        if (periods.length === 1) {
+          const [phrase, word, digits, unit] = periods[0];
+          const months = count(word, digits) * (unit.toUpperCase().startsWith('YEAR') ? 12 : 1);
+          if (months > 0) facts.push({ kind: 'warranty', value: months, phrase, excerpt: clause });
+        }
+      }
+      if (controlsClause && /\bTRAINING\b/i.test(clause) && !openEnded.test(clause) && !/\bSESSIONS?\b/i.test(clause)) {
+        const hours = [...clause.matchAll(new RegExp('\\b' + amount + '(?:HOURS?|HRS?\\.?)(?=\\W|$)', 'gi'))];
+        if (hours.length === 1) {
+          const [phrase, word, digits] = hours[0];
+          const value = count(word, digits);
+          if (value > 0) facts.push({ kind: 'training', value, phrase, excerpt: clause });
+        }
+      }
+      if (controlPower.test(clause)) {
+        const parties = [...clause.matchAll(powerParty)];
+        const sides = new Set(parties.map(([, , division, div, trade]) => {
+          const number = division || div;
+          return number ? (number === '26' ? 'Electrical' : 'Mechanical / controls')
+            : /^ELECTRICAL/i.test(trade) ? 'Electrical' : 'Mechanical / controls';
+        }));
+        if (sides.size === 1 && !/\b(?:NOT|OR|EITHER)\b/i.test(clause)) {
+          const [value] = sides;
+          facts.push({ kind: 'power', value: 'By ' + value.toLowerCase(), phrase: parties[0][0], excerpt: clause });
+        }
+      }
     }
     return facts;
   }
 
-  const labels = { wiring: 'BAS wiring in conduit', protocol: 'BAS network protocol', trend: 'BAS trend interval' };
+  const labels = {
+    wiring: 'BAS wiring in conduit', protocol: 'BAS network protocol', trend: 'BAS trend interval',
+    manufacturer: 'BAS manufacturers', power: 'Control power responsibility',
+    warranty: 'Controls warranty period', training: 'Controls training hours'
+  };
 
   function compareRequirements(pages) {
     const sources = { plans: new Map(), specifications: new Map() };
