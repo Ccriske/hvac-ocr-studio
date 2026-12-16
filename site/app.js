@@ -758,6 +758,10 @@
         [...section.notes.values()].filter((note) => !bookmarkViews.has(note)).map((note) => ({
           section: section.title, pageNumber: note.pageNumber, excerpt: note.excerpt
         })));
+      const labels = HvacSheetNavigation.pageLabels(results);
+      output.catalog.set(PDFName.of('PageLabels'), ctx.obj({
+        Nums: labels.flatMap((label, i) => [i, ctx.obj({ P: PDFHexString.fromText(label) })])
+      }));
       buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits, changes);
       return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff, specifications, termHits, changes };
     } finally {

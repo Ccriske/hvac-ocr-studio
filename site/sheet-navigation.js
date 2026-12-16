@@ -143,5 +143,26 @@
     return aliases;
   }
 
-  root.HvacSheetNavigation = { readTable, fieldCandidates, resolveFields, equipmentAliases, key };
+  // Bluebeam shows page labels in thumbnails, page navigation and the Markups list, so a sheet
+  // reads "M-701" there instead of "4". Spec pages count within their section: "23 09 93-2".
+  function pageLabels(results) {
+    const seen = new Map();
+    const specPages = new Map();
+    return results.map((result) => {
+      const spec = result.specification?.number;
+      let label = result.sheets?.[0] || '';
+      if (!label && spec) {
+        const nth = (specPages.get(spec) || 0) + 1;
+        specPages.set(spec, nth);
+        label = `${spec}-${nth}`;
+      }
+      if (!label && result.pageLabel && !/^\d+$/.test(result.pageLabel.trim())) label = clean(result.pageLabel);
+      label ||= String(result.pageNumber);
+      const repeat = (seen.get(label) || 0) + 1;
+      seen.set(label, repeat);
+      return repeat > 1 ? `${label} (${repeat})` : label;
+    });
+  }
+
+  root.HvacSheetNavigation = { readTable, fieldCandidates, resolveFields, equipmentAliases, pageLabels, key };
 })(typeof globalThis === 'object' ? globalThis : window);

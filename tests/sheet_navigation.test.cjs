@@ -78,3 +78,17 @@ test('skips a building number repeated under every SHEET ID label', () => {
   const layouts = ids.map((id) => ({ candidates: fieldCandidates(page(id), 1000, 700) }));
   assert.deepEqual(resolveFields(layouts, new Map()).map((field) => field?.number), ids);
 });
+
+test('labels pages by sheet number, spec section page, or source label', () => {
+  const { pageLabels } = globalThis.HvacSheetNavigation;
+  const spec = { number: '23 09 93' };
+  assert.deepEqual(pageLabels([
+    { pageNumber: 1, sheets: ['M-001'] },
+    { pageNumber: 2, sheets: ['M-101'] },
+    { pageNumber: 3, sheets: ['M-101'] },
+    { pageNumber: 4, sheets: [], specification: spec },
+    { pageNumber: 5, sheets: [], specification: spec },
+    { pageNumber: 6, sheets: [], pageLabel: 'Cover' },
+    { pageNumber: 7, sheets: [], pageLabel: '7' }
+  ]), ['M-001', 'M-101', 'M-101 (2)', '23 09 93-1', '23 09 93-2', 'Cover', '7']);
+});
