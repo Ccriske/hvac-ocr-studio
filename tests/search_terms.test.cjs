@@ -53,6 +53,14 @@ test('matches the subscript CO₂ spelling and numbers repeated callouts', () =>
   assert.deepEqual(hits.map((hit) => hit.occurrence), [0, 1]);
 });
 
+test('finds terms that wrap onto the next line', () => {
+  assert.deepEqual(found('A BID\nBOND IS REQUIRED.'), ['Bid bond: BID BOND']);
+  assert.deepEqual(found('PRESSURE\nINDEPENDENT VALVES'), ['Pressure independent valve: PRESSURE INDEPENDENT']);
+  assert.deepEqual(found('EXPLOSION-\nPROOF ACTUATOR'), ['Explosion-proof: EXPLOSION- PROOF']);
+  assert.equal(scan('A BID\nBOND IS REQUIRED.')[0].excerpt, 'A BID BOND IS REQUIRED.');
+  assert.deepEqual(found('CO2\nSENSOR'), ['CO2: CO2']);
+});
+
 test('caps repeated hits for one term on a page', () => {
   const text = Array.from({ length: 12 }, (_, i) => `${i + 1}. CONTROLLER FAILURE ALARM ${i}.`).join('\n');
   assert.equal(scan(text, { controlsPage: true }).length, 6);

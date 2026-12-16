@@ -45,20 +45,34 @@
   function scan(text, { controlsPage = false, controlsLine = () => false } = {}) {
     const hits = [];
     const perTerm = new Map();
-    const seenLines = new Map();
-    for (const line of lines(text)) {
-      // The same callout can appear more than once on a sheet; occurrence says which copy this is.
-      const occurrence = seenLines.get(line) || 0;
-      seenLines.set(line, occurrence + 1);
-      const lineInScope = controlsPage || controlsLine(line);
+    const all = lines(text);
+    const occurrences = new Map();
+    // The same callout can appear more than once on a sheet; occurrence says which copy this is.
+    const occurrenceOf = (excerpt) => {
+      const seen = occurrences.get(excerpt) || 0;
+      occurrences.set(excerpt, seen + 1);
+      return seen;
+    };
+    for (const [i, line] of all.entries()) {
+      const occurrence = occurrenceOf(line);
+      // A term such as "BID BOND" or "EXPLOSION-PROOF" can wrap onto the next printed line.
+      const wrapped = all[i + 1] ? line + ' ' + all[i + 1] : '';
       for (const { term, pattern, anywhere, skip } of terms) {
-        if (!anywhere && !lineInScope) continue;
-        const match = line.match(pattern);
+        let excerpt = line;
+        let match = line.match(pattern);
+        if (!match && wrapped) {
+          const across = wrapped.match(pattern);
+          if (across && across.index < line.length && across.index + across[0].length > line.length + 1) {
+            match = across;
+            excerpt = wrapped;
+          }
+        }
         if (!match || skip?.(match[0])) continue;
+        if (!anywhere && !controlsPage && !controlsLine(excerpt)) continue;
         const count = perTerm.get(term) || 0;
         if (count >= MAX_PER_PAGE) continue;
         perTerm.set(term, count + 1);
-        hits.push({ term, phrase: match[0], excerpt: line, occurrence });
+        hits.push({ term, phrase: match[0], excerpt, occurrence: excerpt === line ? occurrence : occurrenceOf(excerpt) });
       }
     }
     return hits;
