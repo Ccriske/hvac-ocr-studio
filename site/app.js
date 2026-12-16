@@ -7,7 +7,7 @@
   }
 
   // Regex extractors
-  const { EQUIPMENT_TAG_RE, normalizeTag, buildTakeoff, csvCell } = HvacControlsTakeoff;
+  const { EQUIPMENT_TAG_RE, normalizeTag, buildTakeoff } = HvacControlsTakeoff;
   const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const MARKER = [1, 0.85, 0];
@@ -44,7 +44,7 @@
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
     'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
-    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadBom', 'btnDownloadWorkbook', 'processingError', 'notice',
+    'btnDownloadPdf', 'btnNewFile', 'btnDownloadWorkbook', 'processingError', 'notice',
     'comparePanel', 'compareCount', 'previousInput', 'btnChoosePrevious', 'btnClearPrevious', 'previousFiles', 'changeSummary',
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -1230,8 +1230,6 @@
     state.sources = output.sources;
     state.fileName = output.sources[0].name;
     state.specificationsFile = output.sources.find((source) => source.role === 'specifications')?.name || '';
-    el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
-    el.btnDownloadBom.hidden = !output.takeoff.bom.rows.length;
     el.bidReviewHint.hidden = !output.specifications.differences.length && !output.takeoff.reviewGroups.length &&
       !output.results.some((page) => !page.specification && page.bidNotes.length);
     el.outputName.textContent = outputPdfName();
@@ -1609,15 +1607,5 @@
     }), `${baseStem()}_bid_review.xlsx`);
   });
 
-  const downloadCsv = (headers, rows, suffix) => {
-    const content = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
-    triggerDownload(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_${suffix}.csv`);
-  };
-  el.btnDownloadTakeoff.addEventListener('click', () => {
-    if (state.takeoff) downloadCsv(state.takeoff.headers, state.takeoff.rows, 'controls_takeoff');
-  });
-  el.btnDownloadBom.addEventListener('click', () => {
-    if (state.takeoff?.bom) downloadCsv(state.takeoff.bom.headers, state.takeoff.bom.rows, 'controls_bom');
-  });
 
 })();

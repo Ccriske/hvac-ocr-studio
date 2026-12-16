@@ -32,7 +32,7 @@ test('marks typical devices shown on a line naming the unit', () => {
 test('counts units per type and splits drawing and typical basis', () => {
   const bom = buildBom([unit('VAV-101', 'VAV'), unit('VAV-102', 'VAV'), unit('VAV-103', 'VAV', [])], pages);
   assert.deepEqual(row(bom, 'VAV', 'DDC controller').slice(2, 8),
-    [3, 1, 3, 'Drawings for 2 of 3, rest typical, verify', 'M-701', 'VAV-101, VAV-102, VAV-103']);
+    [3, 1, 3, 'Drawings for 2 of 3, rest typical, verify', 'M-701', '']);
   assert.equal(row(bom, 'VAV', 'Network integration'), undefined);
   // A sensor on the sheet that names no unit stays typical.
   assert.equal(row(bom, 'VAV', 'Space temperature sensor')[5], 'Typical, verify');

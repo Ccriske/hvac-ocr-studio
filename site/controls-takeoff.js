@@ -106,7 +106,9 @@
     const values = [];
     const ratings = (line) => [...line.matchAll(CAPACITY_RE)].map(([value]) => value.replace(/\s+/g, ' ').toUpperCase());
     for (let i = 0; i < lines.length; i++) {
-      if (!pattern.test(lines[i])) continue;
+      const at = lines[i].search(pattern);
+      // A row led by another tag ("CD-01 OUTSIDE AIR DOAS-01 1960 CFM") rates that unit, not this one.
+      if (at < 0 || lines[i].search(anyTag) < at) continue;
       const own = ratings(lines[i]);
       values.push(...own);
       if (own.length) continue;
@@ -253,11 +255,5 @@
     return { references, rows, units, headers: estimateHeaders, reviewGroups };
   }
 
-  function csvCell(value) {
-    const text = String(value);
-    const safe = /^\s*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
-    return `"${safe.replace(/"/g, '""')}"`;
-  }
-
-  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, normalizeTag, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
+  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, normalizeTag, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff };
 })(globalThis);

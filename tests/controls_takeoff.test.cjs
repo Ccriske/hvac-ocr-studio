@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../site/controls-takeoff.js');
-const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell, scheduleData } = globalThis.HvacControlsTakeoff;
+const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, scheduleData } = globalThis.HvacControlsTakeoff;
 
 const drawing = (number, sheet, title, text, tags = [], categories = [], source = 'sheet_index') => ({
   pageNumber: number, sheets: [sheet], inferredTitle: title, text, tags, categories, classificationSource: source
@@ -90,10 +90,9 @@ test('merges the same review issue by sheet and skips schedule checks for contro
   ]);
 });
 
-test('extracts controls families and escapes spreadsheet formulas', () => {
+test('extracts controls families', () => {
   assert.deepEqual('HWP-01 DDCP-01 FPVAV-02 CV-01 CD-02 WRH-02'.match(EQUIPMENT_TAG_RE),
     ['HWP-01','DDCP-01','FPVAV-02','CV-01','CD-02','WRH-02']);
-  assert.equal(csvCell(' =A1'), '"\' =A1"');
 });
 
 test('reads ratings from the schedule row', () => {
@@ -117,6 +116,7 @@ test('keeps compound tags separate and reads unhyphenated tags for long families
   assert.deepEqual(tags('VAV 650 CFM, RTU 15 TONS, VFD 10HP, VAV 1/2" tube, VAV 6x10, P 1, B 1, CH 2'), []);
   assert.equal(scheduleData('VAV-1-01 300 CFM\nVAV-1 900 CFM', 'VAV-1'), '900 CFM');
   assert.equal(scheduleData('AHU 1 5,000 CFM', 'AHU-1'), '5,000 CFM');
+  assert.equal(scheduleData('CD-01 OUTSIDE AIR DOAS-01 1960 CFM\nDOAS-01 DOAS UNIT 3180 CFM', 'DOAS-01'), '3180 CFM');
 });
 
 test('reads ratings from a schedule row that wraps onto the next line', () => {

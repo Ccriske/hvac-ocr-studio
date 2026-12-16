@@ -134,8 +134,9 @@
         const basis = (!(id in base) || shownBy.length === units.length ? 'Drawings'
           : shownBy.length ? `Drawings for ${shownBy.length} of ${units.length}, rest typical, verify` : 'Typical, verify') +
           (covered.length ? `. ${covered.length} more counted under ${tagged.CV === id ? 'CV' : 'CD'} tags` : '');
+        // The type's Equipment line lists its tags; a device line lists them only when it covers fewer.
         rows.push([family, devices[id][0], units.length, each, units.length * each, basis, sheets.join('; '),
-          units.map((unit) => unit.tag).join(', ')]);
+          units.length === members.length ? '' : units.map((unit) => unit.tag).join(', ')]);
       }
     }
     return { headers, rows };

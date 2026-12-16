@@ -1,12 +1,12 @@
 # BAS Takeoff
 
-[Open BAS Takeoff](https://ccriske.github.io/hvac-ocr-studio/) to build a building automation takeoff from mechanical drawings and controls specifications. It returns a PDF bookmarked and highlighted for Bluebeam Revu, a takeoff CSV for BidTracer entry, a controls BOM, and an Excel workbook.
+[Open BAS Takeoff](https://ccriske.github.io/hvac-ocr-studio/) to build a building automation takeoff from mechanical drawings and controls specifications. It returns a PDF bookmarked and highlighted for Bluebeam Revu and an Excel workbook with the BOM and takeoff.
 
 ## Use it
 
 1. Drop the drawing and specification PDFs on the page, or use **Choose PDFs**, then select **Build takeoff**. If a file isn't recognized, pick its type.
 2. If pages need OCR, run **Document → OCR** in Revu and choose the saved copy, or use **Run OCR here**.
-3. Download the PDF, the takeoff CSV, the BOM CSV, or the Excel workbook.
+3. Download the PDF and the Excel workbook.
 
 ## In Bluebeam Revu
 
@@ -20,9 +20,16 @@
 
 [Revu Bookmarks panel](https://support.bluebeam.com/user-manual/menus/window/create-edit-bookmarks.html) · [Revu OCR options](https://support.bluebeam.com/user-manual/menus/document/ocr.html) · [Revu Highlight tool](https://support.bluebeam.com/user-manual/menus/tools/highlight-tool.html)
 
-## Takeoff CSV
+## Excel workbook
 
-One row per equipment tag found on a schedule, schematic, sequence or points list. **Type** holds the family (AHU, VVRH, CV…). **Schedule data (verify)** lists ratings from the schedule row. Source columns cite the sheet and PDF page. **Typical, verify** marks a match from a labeled typical detail, and **OCR match, verify** a corrected OCR lookalike. **Verified quantity** and **BidTracer system or assembly** start blank. The CSV does not connect to BidTracer.
+Sheets appear only when they have content, in this order:
+
+- **Summary**: documents, counts, and what each sheet holds.
+- **BOM**: see below. Each equipment type starts with a bold Equipment line listing its tags.
+- **Takeoff**: one row per equipment tag found on a schedule, schematic, sequence or points list, shaded by type. **Schedule data (verify)** lists ratings from the unit's own schedule row. Source columns cite the sheet and PDF page. **Typical, verify** marks a match from a labeled typical detail, and **OCR match, verify** a corrected OCR lookalike. The yellow **Verified quantity** and **BidTracer system or assembly** columns are for the estimator.
+- **Plan notes**, **Spec requirements**, **Discrepancies** and **Changes**, each with the source sheet or section and PDF page.
+
+Every table has a frozen, filterable header and prints landscape at page width with the header repeated.
 
 ## BOM
 
