@@ -185,6 +185,7 @@
     }
 
     const rows = [];
+    const units = [];
     const addReview = (kind, tag, refs) => {
       if (!reviewByKind.has(kind)) reviewByKind.set(kind, new Map());
       const pages = reviewByKind.get(kind);
@@ -234,6 +235,12 @@
       const ratings = [...new Set(evidence.filter((ref) => ref.kinds.includes('schedule') && !ref.inferred)
         .map((ref) => scheduleData(ref.text, tag)).filter(Boolean))].join(' | ');
       rows.push([tag, family, ratings, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
+      const anchor = evidence.find((ref) => ref.kinds.includes('schedule') && !ref.inferred) || evidence.find((ref) => !ref.inferred) || evidence[0];
+      units.push({
+        tag, family, ratings, anchor: { pageNumber: anchor.pageNumber, page: anchor.page },
+        sources: equipmentKinds.flatMap((kind) => evidence.filter((ref) => ref.kinds.includes(kind))
+          .map((ref) => ({ kind, pageNumber: ref.pageNumber, inferred: ref.inferred })))
+      });
     }
 
     const reviewGroups = Object.entries(reviewTitles).flatMap(([kind, title]) => {
@@ -243,7 +250,7 @@
         .map((item) => ({ ...item, tags: [...item.tags] }));
       return [{ title, items }];
     });
-    return { references, rows, headers: estimateHeaders, reviewGroups };
+    return { references, rows, units, headers: estimateHeaders, reviewGroups };
   }
 
   function csvCell(value) {

@@ -12,6 +12,7 @@
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const MARKER = [1, 0.85, 0];
   const FIND_MARKER = [0.2, 0.6, 1];
+  const TAG_MARKER = [0.4, 0.85, 0.4];
   const EQUIPMENT_LOOKALIKE_RE = new RegExp(EQUIPMENT_TAG_RE.source.replace(String.raw`\d{1,4}`, String.raw`O\d{1,3}`), 'gi');
   const SHEET_ID = String.raw`(?:[AGCSTELPFIHM]|M[HPCDESXFG]|H[MV]|A[DS]|E[DL]|FP|PL)(?:[ \t]*[-–—][ \t]*|[ \t])?\d{1,4}(?:[ \t]*\.[ \t]*\d{1,3})?[A-Z]?`;
   const SHEET_NO_RE = new RegExp(String.raw`(?<!\w)${SHEET_ID}(?![\w.]|[-–—]\d)`, 'gi');
@@ -595,6 +596,11 @@
         add(result.pageNumber, { phrase: note.phrase, excerpt: note.excerpt, subject: note.title, target: note });
       }
     }
+    // One highlight per scheduled unit, so Bluebeam's Markups list can group by Subject and count.
+    for (const unit of takeoff.units) {
+      add(unit.anchor.pageNumber, { phrase: unit.tag, excerpt: '', subject: unit.family + ' tag',
+        comment: [unit.tag, unit.ratings].filter(Boolean).join(' · '), target: unit, allowRepeated: true, color: TAG_MARKER });
+    }
     for (const source of takeoff.references) {
       add(source.pageNumber, { phrase: source.anchorHeading, subject: HvacControlsTakeoff.kinds[source.kind], target: source });
     }
@@ -733,7 +739,7 @@
               AP: { N: ctx.register(appearance) },
               NM: PDFHexString.fromText(`HVAC OCR Studio evidence p${result.pageNumber} ${marked.size}`),
               T: PDFHexString.fromText('HVAC OCR Studio'), Subj: PDFHexString.fromText(request.subject),
-              Contents: PDFHexString.fromText(request.excerpt || request.phrase)
+              Contents: PDFHexString.fromText(request.comment || request.excerpt || request.phrase)
             });
             annotations.push(ctx.register(annot));
           }
@@ -828,6 +834,24 @@
         }))]
       });
     }
+    const sourceNames = { schedule: 'Schedule', schematic: 'Schematic', sequence: 'Sequence', points: 'Points list' };
+    const where = (pageNumber) => {
+      const result = pageByNumber.get(pageNumber);
+      return result.sheets[0] || result.specification?.number || 'p.' + pageNumber;
+    };
+    const families = Map.groupBy(takeoff.units, (unit) => unit.family);
+    const equipment = [...families].map(([family, units]) => ({
+      title: `${family} (${units.length})`, collapsed: true,
+      children: units.map((unit) => ({
+        ...evidenceEntry(unit.tag, unit.anchor.pageNumber, unit), collapsed: true,
+        children: [...new Map(unit.sources.map((source) => [source.kind + source.pageNumber, source])).values()].map((source) => ({
+          title: `${sourceNames[source.kind]} ${where(source.pageNumber)}${source.inferred ? ' (OCR, verify)' : ''}`,
+          page: source.pageNumber,
+          view: source.pageNumber === unit.anchor.pageNumber ? bookmarkViews.get(unit) : undefined
+        }))
+      }))
+    }));
+    if (equipment.length) sections.unshift({ title: `Equipment (${takeoff.units.length})`, children: equipment });
     const scope = Object.entries(HvacControlsTakeoff.kinds).map(([kind, title]) => ({
       title,
       children: takeoff.references.filter((ref) => ref.kind === kind).sort(mechanicalFirst).map((ref) =>
