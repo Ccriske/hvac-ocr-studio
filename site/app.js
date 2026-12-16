@@ -12,6 +12,7 @@
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const MARKER = [1, 0.85, 0];
   const TAG_MARKER = [0.4, 0.85, 0.4];
+  const SEARCH_MARKER = [0.45, 0.72, 1];
   const OCR_MAX_PIXELS = 6000;
   // Rotated passes only look for title-block text, which is large enough at this size.
   const OCR_ROTATED_PIXELS = 3600;
@@ -546,7 +547,7 @@
       .replace(/[‐‑–—-]/g, '\\s*[-‐‑–—]\\s*').replace(/['’]/g, "['’]").replace(/\s+/g, '\\s+');
     const ranges = (request) => {
       const phrase = new RegExp('(?<!\\w)' + pattern(request.phrase) + '(?!\\w)', 'gi');
-      const context = request.excerpt && text.match(new RegExp(pattern(request.excerpt), 'i'));
+      const context = request.excerpt && [...text.matchAll(new RegExp(pattern(request.excerpt), 'gi'))][request.occurrence || 0];
       const hits = [...(context ? context[0] : text).matchAll(phrase)];
       if (!hits.length || (hits.length !== 1 && !context && !request.allowRepeated) ||
           (request.requireContext && !context && request.phrase.length < 18)) return [];
@@ -666,6 +667,13 @@
         add(fact.pageNumber, { phrase: fact.phrase, excerpt: fact.excerpt, subject: title, target: fact });
       }
     }
+    // Added last, so a line that is already a BAS note keeps that highlight.
+    for (const result of results) {
+      for (const hit of result.searchHits || []) {
+        add(result.pageNumber, { phrase: hit.phrase, excerpt: hit.excerpt, occurrence: hit.occurrence, subject: 'Search: ' + hit.term,
+          comment: hit.excerpt, target: hit, color: SEARCH_MARKER });
+      }
+    }
     return { notesByTopic, byPage, specifications: { sections: [...specSections.values()], differences } };
   }
 
@@ -705,9 +713,13 @@
         const specNumber = result.specification?.number;
         result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : /^(?:23|25) /.test(specNumber) ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
+        const noteText = result.categories.includes('sheet_index') ? withoutIndexRows(result) : result.text;
+        const controlsPage = result.categories.some((c) => c === 'controls' || c === 'control_diagram' || c === 'sequence_of_ops');
         result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
-          scanBidNotes(result.categories.includes('sheet_index') ? withoutIndexRows(result) : result.text, result.mechanical,
-          result.categories.some((c) => c === 'controls' || c === 'control_diagram' || c === 'sequence_of_ops'));
+          scanBidNotes(noteText, result.mechanical, controlsPage);
+        result.searchHits = HvacSearchTerms.scan(noteText, {
+          controlsPage: result.mechanical || controlsPage, controlsLine: HvacBidReview.hasControlsContext
+        }).map((hit) => ({ ...hit, pageNumber: result.pageNumber }));
         const exact = new Set(result.tags);
         const candidates = [...result.tags, ...lookalikes[i].filter((tag) => aliases.has(tag))];
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
@@ -869,6 +881,20 @@
       const result = pageByNumber.get(pageNumber);
       return result.sheets[0] || result.specification?.number || 'p.' + pageNumber;
     };
+    const searchGroups = HvacSearchTerms.terms.map((term) => {
+      const hits = results.flatMap((result) => (result.searchHits || []).filter((hit) => hit.term === term));
+      return {
+        title: `${term} (${hits.length})`, collapsed: true,
+        children: hits.map((hit) => {
+          // Start the label near the term, so a long line still shows what was found.
+          const at = hit.excerpt.indexOf(hit.phrase);
+          const from = at > 18 ? hit.excerpt.lastIndexOf(' ', at - 10) + 1 : 0;
+          const line = (from ? '…' : '') + hit.excerpt.slice(from);
+          return evidenceEntry(shortLabel([where(hit.pageNumber), line].join(' ')), hit.pageNumber, hit);
+        })
+      };
+    }).filter((group) => group.children.length);
+    if (searchGroups.length) sections.push({ title: 'Search Terms', collapsed: true, children: searchGroups });
     const families = Map.groupBy(takeoff.units, (unit) => unit.family);
     const equipment = [...families].map(([family, units]) => ({
       title: `${family} (${units.length})`, collapsed: true,
@@ -1346,7 +1372,7 @@
       showError(`The PDF tools did not load from ${missing.join(' and ')}. Check your connection, then reload this page.`);
       return;
     }
-    if (!window.HvacSheetNavigation || !window.HvacOcrPreflight || !window.HvacBom) {
+    if (!window.HvacSheetNavigation || !window.HvacOcrPreflight || !window.HvacBom || !window.HvacSearchTerms) {
       showError('Part of the app is out of date in this browser. Press Ctrl+F5 to reload it.');
       return;
     }

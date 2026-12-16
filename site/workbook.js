@@ -232,9 +232,13 @@
     const counts = [...countsByType].sort(([a], [b]) => a.localeCompare(b)).map(([type, tags]) => [type, tags.length, tags.join(', ')]);
 
     const planNotes = results.filter((page) => !page.specification).flatMap((page) =>
-      (page.bidNotes || []).map((note) => [note.title, sheetRef(page), note.bookmark, note.excerpt, page.pageNumber]));
+      (page.bidNotes || []).map((note) => [note.title, sheetRef(page), note.excerpt, '', page.pageNumber]));
     const specNotes = (specifications?.sections || []).flatMap((section) => [...section.notes.values()].map((note) =>
-      [section.title, note.title, note.bookmark, note.excerpt, note.pageNumber]));
+      [section.title, /^\d+\.\d/.test(note.bookmark) ? note.bookmark.split(' · ')[0] : '', note.title, note.excerpt, '', note.pageNumber]));
+    const termOrder = root.HvacSearchTerms?.terms || [];
+    const searchRows = results.flatMap((page) => (page.searchHits || []).map((hit) =>
+      [hit.term, sheetRef(page), hit.excerpt, '', page.pageNumber]))
+      .sort((a, b) => termOrder.indexOf(a[0]) - termOrder.indexOf(b[0]) || a[4] - b[4]);
     const discrepancies = (specifications?.differences || []).map(({ title, plans, specifications: spec }) => [
       title, describe(plans.value), plans.reference, plans.pageNumber, plans.excerpt,
       describe(spec.value), spec.reference, spec.pageNumber, spec.excerpt
@@ -246,8 +250,9 @@
     const guide = [
       ...(bomRows.length ? [['BOM', 'Equipment count per type, then the controls devices for it. Lines marked Typical, verify are not shown on the drawings.']] : []),
       ...(takeoffRows.length ? [['Takeoff', 'One row per equipment tag with the sheets it appears on. Fill in the yellow columns for BidTracer.']] : []),
-      ...(planNotes.length ? [['Plan notes', 'Notes on the drawings that change the controls price.']] : []),
+      ...(planNotes.length ? [['Plan notes', 'Notes on the drawings that change the controls price, with a yellow column for your own notes.']] : []),
       ...(specNotes.length ? [['Spec requirements', 'Requirements in the controls specification that change the price.']] : []),
+      ...(searchRows.length ? [['Search terms', 'Every line with a term from the estimating search list, such as UPS, NEMA or bid bond.']] : []),
       ...(discrepancies.length ? [['Discrepancies', 'Where the plans and specs state different requirements.']] : []),
       ...(changes ? [['Changes', 'Items added or removed since the earlier set.']] : [])
     ];
@@ -263,6 +268,7 @@
         ...(bomRows.length ? [['BOM lines', `${bomRows.length} (${typicalLines} typical, to verify)`]] : []),
         ['Plan notes', planNotes.length],
         ['Spec requirements', specNotes.length],
+        ['Search term lines', searchRows.length],
         ['Plan / spec discrepancies', discrepancies.length],
         ...(changes ? [['Changes since earlier set', `${changes.added.length} added, ${changes.removed.length} removed`]] : []),
         [],
@@ -282,10 +288,16 @@
         widths: [13, 8, 30, 20, 20, 20, 18, 40, 11, 26] });
     }
     if (planNotes.length) {
-      sheets.push({ name: 'Plan notes', headers: ['Topic', 'Sheet', 'Note', 'Excerpt', 'PDF page'], rows: planNotes, band: 0, widths: [24, 10, 34, 70, 10] });
+      sheets.push({ name: 'Plan notes', headers: ['Topic', 'Sheet', 'Excerpt', 'User note', 'PDF page'], rows: planNotes, band: 0, inputs: [3],
+        widths: [24, 10, 80, 34, 10] });
     }
     if (specNotes.length) {
-      sheets.push({ name: 'Spec requirements', headers: ['Section', 'Topic', 'Requirement', 'Excerpt', 'PDF page'], rows: specNotes, band: 0, widths: [28, 22, 36, 70, 10] });
+      sheets.push({ name: 'Spec requirements', headers: ['Section', 'Article', 'Topic', 'Excerpt', 'User note', 'PDF page'], rows: specNotes, band: 0,
+        inputs: [4], widths: [28, 9, 22, 80, 34, 10] });
+    }
+    if (searchRows.length) {
+      sheets.push({ name: 'Search terms', headers: ['Term', 'Sheet', 'Line', 'User note', 'PDF page'], rows: searchRows, band: 0,
+        inputs: [3], widths: [24, 12, 80, 34, 10] });
     }
     if (discrepancies.length) {
       sheets.push({ name: 'Discrepancies', rows: discrepancies, band: 0, widths: [24, 16, 12, 10, 56, 16, 12, 10, 56],
