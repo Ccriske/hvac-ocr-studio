@@ -2,7 +2,8 @@
 (function (root) {
   'use strict';
 
-  const sheetNumber = /^[A-Z]{1,3}(?:\s*[-–—]\s*|\s*)\d{2,4}(?:\s*\.\s*\d{1,3})?[A-Z]?$/i;
+  // "M-101", "M601", "MP2.03", "M0.01": one digit before the point is common, but needs the point.
+  const sheetNumber = /^[A-Z]{1,3}(?:\s*[-–—]\s*|\s*)(?:\d{2,4}(?:\s*\.\s*\d{1,3})?|\d\s*\.\s*\d{1,3})[A-Z]?$/i;
   const sheetField = /^(?:SHEET|DRAWING)\s+(?:ID|NO\.?|NUMBER|#)\s*:?$/i;
   const indexHeading = /^(?:(?:PROJECT|MECHANICAL|HVAC|CONTRACT)\s+)?(?:SHEET\s+(?:LIST|INDEX)|DRAWING\s+(?:LIST|INDEX)|(?:LIST|INDEX)\s+OF\s+(?:SHEETS|DRAWINGS))(?:\s*\(?(?:CONT\.?|CONTINUED)\)?)?$/i;
   const nameColumn = /^(?:(?:SHEET|DRAWING)\s+)?(?:NAME|TITLE|DESCRIPTION)$/i;
@@ -12,7 +13,9 @@
   const clean = (text) => text.trim().replace(/\s+/g, ' ');
   // Printed table rules can arrive as underscore runs, e.g. "M-301_______".
   const cellText = (text) => clean(text.replace(/_{2,}/g, ' ')).replace(/^[|\[\]]+\s*|\s*[|\[\]]+$/g, '');
-  const key = (text) => text.toUpperCase().replace(/[-–—\s]/g, '');
+  // Match keys ignore separators and the decimal point, and read an O after the letters as a
+  // zero, because OCR often drops the point or misreads the digit ("MP201", "MPO.00").
+  const key = (text) => text.toUpperCase().replace(/[-–—\s.]/g, '').replace(/^([A-Z]+?)O(?=\d)/, '$10');
   const normalize = (text) => clean(text).toUpperCase().replace(/\s*([-–—.])\s*/g, '$1');
 
   function headingRuns(fragments) {
