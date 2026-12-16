@@ -121,7 +121,12 @@
     return result.sheets[0] ? `${result.sheets[0]} (PDF p. ${result.pageNumber})` : `PDF p. ${result.pageNumber}`;
   }
 
-  function buildTakeoff(results) {
+  // Specification pages add two things: one Controls specifications source per Division 23 09
+  // or Division 25 section, and sequence-of-operation citations for tags already on the drawings.
+  const controlsSection = /^(?:23 09|25 )/;
+  const sequenceSection = (spec) => /^23 09 93\b/.test(spec.number) || sequence.test(spec.title || '');
+
+  function buildTakeoff(results, specPages = []) {
     const references = [];
     const equipment = new Map();
     const variations = new Map();
@@ -155,6 +160,26 @@
         const key = tag.replace(/([-.])0+(?=\d)/g, '$1');
         if (!variations.has(key)) variations.set(key, new Set());
         variations.get(key).add(tag);
+      }
+    }
+
+    const sections = new Set();
+    for (const page of specPages) {
+      const spec = page.specification;
+      if (!spec?.number || !controlsSection.test(spec.number)) continue;
+      const reference = `${spec.number} (PDF p. ${page.pageNumber})`;
+      const key = (page.sourceFile || '') + '|' + spec.number;
+      if (!sections.has(key)) {
+        sections.add(key);
+        const heading = [spec.heading || 'SECTION ' + spec.number, spec.title].filter(Boolean).join(' ');
+        references.push({ kind: 'specification', heading, anchorHeading: spec.heading || spec.number,
+          page: reference, pageNumber: page.pageNumber });
+      }
+      if (!sequenceSection(spec)) continue;
+      for (const tag of new Set(page.tags || [])) {
+        if (!equipment.has(tag)) continue;
+        equipment.get(tag).push({ page: reference, pageNumber: page.pageNumber, existing: false, demolition: false,
+          kinds: ['sequence'], inferred: false, text: page.text });
       }
     }
 

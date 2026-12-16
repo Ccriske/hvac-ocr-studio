@@ -125,3 +125,19 @@ test('reads ratings from a schedule row that wraps onto the next line', () => {
   assert.equal(scheduleData(text, 'RTU-1'), '6000 CFM; 15TONS');
   assert.equal(scheduleData('EF-2 EXHAUST FAN\nVAV-1 650 CFM', 'EF-2'), '');
 });
+
+test('adds controls spec sections and sequence citations from specification pages', () => {
+  const spec = (pageNumber, number, title, text, tags) => ({ pageNumber, text, tags, sourceFile: 'specs.pdf',
+    specification: { number, title, heading: pageNumber === 20 || pageNumber === 30 || pageNumber === 40 ? 'SECTION ' + number : '' } });
+  const report = buildTakeoff([
+    drawing(7, 'M-601', 'MECHANICAL SCHEDULES', 'AHU-1 4500 CFM', ['AHU-1'], ['schedule'])
+  ], [
+    spec(20, '23 09 93', 'SEQUENCE OF OPERATIONS FOR HVAC CONTROLS', 'AHU-1 START', ['AHU-1', 'EF-9']),
+    spec(21, '23 09 93', 'SEQUENCE OF OPERATIONS FOR HVAC CONTROLS', 'AHU-1 STOP', ['AHU-1']),
+    spec(30, '25 50 00', 'INTEGRATED AUTOMATION', 'AHU-1', ['AHU-1']),
+    spec(40, '23 05 00', 'COMMON WORK RESULTS', 'AHU-1', ['AHU-1'])
+  ]);
+  assert.deepEqual(report.references.filter((ref) => ref.kind === 'specification').map((ref) => ref.pageNumber), [20, 30]);
+  assert.deepEqual(report.rows.map((row) => row[0]), ['AHU-1']);
+  assert.equal(report.rows[0][5], '23 09 93 (PDF p. 20); 23 09 93 (PDF p. 21)');
+});

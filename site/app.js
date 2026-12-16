@@ -18,6 +18,7 @@
   const INDEX_ROW_RE = new RegExp(String.raw`^(${SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$`, 'i');
   const INDEX_HEADING_RE = /^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?(?:DRAWING\s+(?:INDEX|LIST)|SHEET\s+(?:INDEX|LIST)(?:\s+SCHEDULE)?|(?:INDEX|LIST)\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
   const INDEX_COLUMNS_RE = /^(?:SHEET|DRAWING)\b\s*(?:NO\.?|NUMBER|#|ID)\s*[:|\-]?\s*(?:(?:SHEET|DRAWING)\s*)?(?:TITLE|NAME|DESCRIPTION)\s*$/i;
+  const INDEX_PAGE_TITLE_RE = /\b(?:INDEX|COVER|TITLE\s+SHEET|SHEET\s+LIST|DRAWING\s+LIST|LIST\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
   const SHEET_REFERENCE_RE = /\b(?:SEE|REFER TO|CONTINUED ON|SHOWN ON|PER\s+(?:SHEET|DRAWING))\b/i;
   const DIV23_SECTION_RE = /^SECTION\s+23\s?\d{2}\s?\d{2}\b/i;
 
@@ -142,14 +143,14 @@
   }
 
   function classifyDocument(results, layouts) {
-    const indexPages = new Set();
+    const indexPages = new Map();
     const index = new Map();
     const conflicts = new Set();
     for (const result of results) {
       if (result.specification) continue;
       const layoutRows = layouts[result.pageNumber - 1].rows;
       const rows = layoutRows.size ? layoutRows : readSheetIndex(result.text);
-      if (rows.size) indexPages.add(result.pageNumber);
+      if (rows.size) indexPages.set(result.pageNumber, rows);
       for (const [key, row] of rows) {
         const previous = index.get(key);
         if (previous && previous.title.toLowerCase() !== row.title.toLowerCase()) conflicts.add(key);
@@ -190,6 +191,10 @@
         continue;
       }
       if (indexPages.has(result.pageNumber)) {
+        // The index table's "SHEET NO." column reads like a title-block field, and its rows
+        // name other sheets. Keep a listed number only when that row describes the index page.
+        const ownRow = indexPages.get(result.pageNumber).get(sheetKey(sheet));
+        if (ownRow && !INDEX_PAGE_TITLE_RE.test(ownRow.title)) sheet = '';
         result.categories = ['sheet_index'];
         result.inferredTitle = 'Drawing Index';
         result.classificationSource = 'index_page';
@@ -636,7 +641,7 @@
       for (let i = 0; i < results.length; i++) {
         const result = results[i];
         const specNumber = result.specification?.number;
-        result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : specNumber.startsWith('23 ') ? specNumber : '';
+        result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : /^(?:23|25) /.test(specNumber) ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
         result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
           result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical,
@@ -646,7 +651,7 @@
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
         result.inferredTags = result.tags.filter((tag) => !exact.has(tag));
       }
-      const takeoff = buildTakeoff(results.filter((page) => !page.specification));
+      const takeoff = buildTakeoff(results.filter((page) => !page.specification), results.filter((page) => page.specification));
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
         row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
       const { byPage, notesByTopic, specifications } = collectBookmarkEvidence(results, takeoff);
