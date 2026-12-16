@@ -7,7 +7,7 @@
 1. Drop the plan and specification PDFs into the same area, in any order, or use **Choose PDFs**. Select **Process**. A single plan set, specification volume, or combined PDF works too. Studio checks the content for sheet labels, drawing indexes, and specification sections. If it can’t identify a file, it asks you to choose its type.
 2. Studio checks each page for selectable text. If it recommends OCR, open the original PDF in Revu and use **Document → OCR**. Save the PDF and choose the saved copy in Studio. Use **Run OCR here** to process the flagged pages in your browser. The sample runs its browser OCR automatically.
 3. Select **Download PDF** and open it in Bluebeam Revu. Multi-file exports place plan and combined PDFs before separate specifications. The first PDF in the resulting order supplies the original bookmarks. Appended PDFs get Studio bookmarks. Keep the originals for their document-level navigation.
-4. Select **Download Excel workbook** for one file to share with estimators and sales: a summary, the takeoff, equipment counts by type, draft exclusions, plan notes, spec requirements, possible discrepancies, and Find terms hits. PDF page numbers refer to the downloaded PDF.
+4. Select **Download Excel workbook** for one file to share with estimators and sales: a summary, the takeoff, equipment counts by type, draft exclusions, plan notes, spec requirements, possible discrepancies, changes since a previous set, and Find terms hits. PDF page numbers refer to the downloaded PDF.
 5. Select **Copy draft exclusions** to paste a numbered list of exclusions, clarifications, and inclusions into a proposal. See [Draft exclusions and clarifications](#draft-exclusions-and-clarifications).
 6. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
 
@@ -43,6 +43,15 @@ Equipment tags are highlighted when they are evidence for a Bid Review item. Ver
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
 
+## Compare with a previous set
+
+Open **Compare with a previous set** before you select **Process**, and choose the earlier issue of the same documents, such as the bid set before an addendum. Studio reads both sets the same way and lists equipment tags, controls plan notes, spec sections, and controls spec requirements that were added or removed.
+
+- In Bluebeam, open **Bid Review → Added since previous set**. Each added item opens at its highlight in the new set.
+- The Excel workbook's **Changes** sheet lists added and removed items. Removed items cite the page in the previous set.
+- Reworded requirements appear as one removed and one added item.
+- The previous set is read without OCR. Run OCR in Revu first if it is a scan. The results screen says how many previous pages had no selectable text.
+
 ## Draft exclusions and clarifications
 
 Studio turns its scope findings into a starting list for the proposal. Each item quotes and cites its sheet or section.
@@ -75,6 +84,6 @@ The header uses the [EMCOR logo from EMCOR Group’s SEC filing](https://www.sec
 
 - GitHub Pages deploys the static files in `site/` from `main`. There is no build step.
 - For local development, run `python -m http.server 8000 --directory site` and open `http://localhost:8000`.
-- Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, and controls takeoff tests.
+- Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, controls takeoff, workbook, exclusions, and set compare tests.
 - The Pages workflow runs these tests on every pull request and push to `main`, and deploys only if they pass.
 

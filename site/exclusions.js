@@ -60,8 +60,11 @@
       add({ kind: 'Clarification', text: `${title}: plans (${plans.reference}) show ${describe(plans.value)} and specifications (${spec.reference}) show ${describe(spec.value)}. Bid is based on ____; confirm which document governs.` },
         `${plans.reference} / ${spec.reference}`, plans.pageNumber, `${plans.excerpt} | ${spec.excerpt}`);
     }
+    // A note read with its wrapped neighbor line can repeat a shorter statement from the same source.
+    const kept = items.filter((item) => !items.some((other) => other !== item && other.source === item.source &&
+      other.kind === item.kind && other.excerpt.length < item.excerpt.length && item.excerpt.includes(other.excerpt)));
     const order = { Exclusion: 0, Clarification: 1, Inclusion: 2 };
-    return items.sort((a, b) => order[a.kind] - order[b.kind]);
+    return kept.sort((a, b) => order[a.kind] - order[b.kind]);
   }
 
   function exclusionsText(items) {

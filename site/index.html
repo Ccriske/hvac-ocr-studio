@@ -16,6 +16,7 @@
   <script defer src="./ocr-preflight.js"></script>
   <script defer src="./term-search.js"></script>
   <script defer src="./exclusions.js"></script>
+  <script defer src="./set-compare.js"></script>
   <script defer src="./workbook.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -53,6 +54,16 @@
             <label><input id="termCase" type="checkbox"> Match case</label>
             <label><input id="termRegex" type="checkbox"> Regular expressions</label>
           </div>
+        </details>
+        <details id="comparePanel" class="terms">
+          <summary>Compare with a previous set <span id="compareCount" class="muted"></span></summary>
+          <p class="note">Choose the earlier issue of the same documents, such as the bid set before an addendum. Studio lists controls tags, plan notes, spec sections, and spec requirements that were added or removed. Use PDFs with selectable text.</p>
+          <input id="previousInput" type="file" accept="application/pdf,.pdf" multiple hidden>
+          <div class="term-options">
+            <button id="btnChoosePrevious" class="secondary" type="button">Choose previous PDFs</button>
+            <button id="btnClearPrevious" class="text-button" type="button" hidden>Clear</button>
+          </div>
+          <ul id="previousFiles" class="file-list" aria-label="Previous set PDFs" hidden></ul>
         </details>
         <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Process</button></div>
         <p class="privacy">Your PDFs stay on this device.</p>
@@ -101,6 +112,7 @@
         <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p id="termSummary" class="handoff" hidden></p>
+        <p id="changeSummary" class="handoff" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Process another set</button>
