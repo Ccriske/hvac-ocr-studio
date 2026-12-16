@@ -108,3 +108,50 @@ test('reads ratings from the schedule row', () => {
   const ahu = report.rows.find((row) => row[0] === 'AHU-1');
   assert.deepEqual(ahu.slice(0, 3), ['AHU-1', 'AHU', '4500 CFM; 2.5 IN.WG; 45 GPM; 10 HP']);
 });
+
+test('keeps compound tags separate and reads unhyphenated tags for long families', () => {
+  const { normalizeTag } = globalThis.HvacControlsTakeoff;
+  const tags = (text) => [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => normalizeTag(match[0])))];
+  assert.deepEqual(tags('VAV-1-01 VAV-1-02 VAV 2-14 VAV-2.03 AHU1 AHU 1 RTU-1A EF-1.1'),
+    ['VAV-1-01', 'VAV-1-02', 'VAV-2-14', 'VAV-2.03', 'AHU-1', 'RTU-1A', 'EF-1.1']);
+  assert.deepEqual(tags('VAV 650 CFM, RTU 15 TONS, VFD 10HP, VAV 1/2" tube, VAV 6x10, P 1, B 1, CH 2'), []);
+  assert.equal(scheduleData('VAV-1-01 300 CFM\nVAV-1 900 CFM', 'VAV-1'), '900 CFM');
+  assert.equal(scheduleData('AHU 1 5,000 CFM', 'AHU-1'), '5,000 CFM');
+});
+
+test('reads ratings from a schedule row that wraps onto the next line', () => {
+  const text = 'AHU-1 AIR HANDLER\n4500 CFM 2.5 IN.WG 45GPM 10 HP\nRTU-1 ROOFTOP UNIT\n6000 CFM 15TONS';
+  assert.equal(scheduleData(text, 'AHU-1'), '4500 CFM; 2.5 IN.WG; 45GPM; 10 HP');
+  assert.equal(scheduleData(text, 'RTU-1'), '6000 CFM; 15TONS');
+  assert.equal(scheduleData('EF-2 EXHAUST FAN\nVAV-1 650 CFM', 'EF-2'), '');
+});
+
+test('adds controls spec sections and sequence citations from specification pages', () => {
+  const spec = (pageNumber, number, title, text, tags) => ({ pageNumber, text, tags, sourceFile: 'specs.pdf',
+    specification: { number, title, heading: pageNumber === 20 || pageNumber === 30 || pageNumber === 40 ? 'SECTION ' + number : '' } });
+  const report = buildTakeoff([
+    drawing(7, 'M-601', 'MECHANICAL SCHEDULES', 'AHU-1 4500 CFM', ['AHU-1'], ['schedule'])
+  ], [
+    spec(20, '23 09 93', 'SEQUENCE OF OPERATIONS FOR HVAC CONTROLS', 'AHU-1 START', ['AHU-1', 'EF-9']),
+    spec(21, '23 09 93', 'SEQUENCE OF OPERATIONS FOR HVAC CONTROLS', 'AHU-1 STOP', ['AHU-1']),
+    spec(30, '25 50 00', 'INTEGRATED AUTOMATION', 'AHU-1', ['AHU-1']),
+    spec(40, '23 05 00', 'COMMON WORK RESULTS', 'AHU-1', ['AHU-1'])
+  ]);
+  assert.deepEqual(report.references.filter((ref) => ref.kind === 'specification').map((ref) => ref.pageNumber), [20, 30]);
+  assert.deepEqual(report.rows.map((row) => row[0]), ['AHU-1']);
+  assert.equal(report.rows[0][5], '23 09 93 (PDF p. 20); 23 09 93 (PDF p. 21)');
+});
+
+test('rejects decimal ratings without falling back to the integer part', () => {
+  const { normalizeTag } = globalThis.HvacControlsTakeoff;
+  const tags = (text) => [...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => normalizeTag(match[0]));
+  assert.deepEqual(tags('VFD 7.5 HP, VAV 2.5 TONS, AHU 1.5 IN, VAV-2.03'), ['VAV-2.03']);
+});
+
+test('marks a corrected OCR tag in a sequence specification as inferred', () => {
+  const report = buildTakeoff([drawing(7, 'M-601', 'MECHANICAL SCHEDULES', 'AHU-10', ['AHU-10'], ['schedule'])], [{
+    pageNumber: 20, text: 'AHU-1O START', tags: ['AHU-10'], inferredTags: ['AHU-10'], sourceFile: 'specs.pdf',
+    specification: { number: '23 09 93', title: 'SEQUENCE OF OPERATIONS FOR HVAC CONTROLS', heading: 'SECTION 23 09 93' }
+  }]);
+  assert.equal(report.rows[0][5], 'OCR match, verify: 23 09 93 (PDF p. 20)');
+});

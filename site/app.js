@@ -7,7 +7,7 @@
   }
 
   // Regex extractors
-  const { EQUIPMENT_TAG_RE, buildTakeoff, csvCell } = HvacControlsTakeoff;
+  const { EQUIPMENT_TAG_RE, normalizeTag, buildTakeoff, csvCell } = HvacControlsTakeoff;
   const { mechanicalSection, isMechanical, bookmarkLabel, shortLabel, scanBidNotes } = HvacBidReview;
   const { documentRole, identifySpecifications, precedingRequirement, scanControlsSpecification, compareRequirements } = HvacSpecReview;
   const MARKER = [1, 0.85, 0];
@@ -18,6 +18,7 @@
   const INDEX_ROW_RE = new RegExp(String.raw`^(${SHEET_ID})(?![\w.]|[-–—]\d)(?:\s|[:|–—-]|$)\s*[:|–—-]*\s*(.*)$`, 'i');
   const INDEX_HEADING_RE = /^(?:(?:MECHANICAL|HVAC|PROJECT|CONTRACT)\s+)?(?:DRAWING\s+(?:INDEX|LIST)|SHEET\s+(?:INDEX|LIST)(?:\s+SCHEDULE)?|(?:INDEX|LIST)\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
   const INDEX_COLUMNS_RE = /^(?:SHEET|DRAWING)\b\s*(?:NO\.?|NUMBER|#|ID)\s*[:|\-]?\s*(?:(?:SHEET|DRAWING)\s*)?(?:TITLE|NAME|DESCRIPTION)\s*$/i;
+  const INDEX_PAGE_TITLE_RE = /\b(?:INDEX|COVER|TITLE\s+SHEET|SHEET\s+LIST|DRAWING\s+LIST|LIST\s+OF\s+(?:DRAWINGS|SHEETS))\b/i;
   const SHEET_REFERENCE_RE = /\b(?:SEE|REFER TO|CONTINUED ON|SHOWN ON|PER\s+(?:SHEET|DRAWING))\b/i;
   const DIV23_SECTION_RE = /^SECTION\s+23\s?\d{2}\s?\d{2}\b/i;
 
@@ -31,7 +32,9 @@
     results: [],
     takeoff: null,
     specifications: null,
-    files: []
+    files: [],
+    previousFiles: [],
+    changes: null
   };
 
   const el = Object.fromEntries([
@@ -41,7 +44,8 @@
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
     'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
-    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadJson', 'processingError', 'notice',
+    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadWorkbook', 'btnCopyExclusions', 'btnDownloadJson', 'processingError', 'notice',
+    'comparePanel', 'compareCount', 'previousInput', 'btnChoosePrevious', 'btnClearPrevious', 'previousFiles', 'changeSummary',
     'termPanel', 'termCount', 'termInput', 'termPreset', 'termWholeWord', 'termCase', 'termRegex', 'termSummary'
   ].map((id) => [id, document.getElementById(id)]));
 
@@ -50,7 +54,7 @@
   }
 
   function extractTags(text) {
-    return [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => match[0].toUpperCase()))].sort();
+    return [...new Set([...text.matchAll(EQUIPMENT_TAG_RE)].map((match) => normalizeTag(match[0])))].sort();
   }
 
   const TITLE_CATEGORIES = [
@@ -142,14 +146,14 @@
   }
 
   function classifyDocument(results, layouts) {
-    const indexPages = new Set();
+    const indexPages = new Map();
     const index = new Map();
     const conflicts = new Set();
     for (const result of results) {
       if (result.specification) continue;
       const layoutRows = layouts[result.pageNumber - 1].rows;
       const rows = layoutRows.size ? layoutRows : readSheetIndex(result.text);
-      if (rows.size) indexPages.add(result.pageNumber);
+      if (rows.size) indexPages.set(result.pageNumber, rows);
       for (const [key, row] of rows) {
         const previous = index.get(key);
         if (previous && previous.title.toLowerCase() !== row.title.toLowerCase()) conflicts.add(key);
@@ -190,6 +194,14 @@
         continue;
       }
       if (indexPages.has(result.pageNumber)) {
+        // The index table's "SHEET NO." column reads like a title-block field, and its rows
+        // name other sheets. Keep a listed number only when that row describes the index page.
+        // A native page label, or a field value that isn't the index cell itself, is independent evidence.
+        const ownRow = indexPages.get(result.pageNumber).get(sheetKey(sheet));
+        const sameCell = (a, b) => a && b && a.every((value, i) => Math.abs(value - b[i]) < 0.5);
+        const labeled = nativeLabel && sheetKey(nativeLabel) === sheetKey(sheet);
+        const fromIndexCell = !labeled && (!field || !ownRow?.rect || sameCell(field.rect, ownRow.rect));
+        if (ownRow && fromIndexCell && !INDEX_PAGE_TITLE_RE.test(ownRow.title)) sheet = nativeLabel;
         result.categories = ['sheet_index'];
         result.inferredTitle = 'Drawing Index';
         result.classificationSource = 'index_page';
@@ -602,7 +614,7 @@
     return { notesByTopic, byPage, specifications: { sections: [...specSections.values()], differences } };
   }
 
-  async function finishPdfNavigation(bytes, results, signal, termQuery) {
+  async function finishPdfNavigation(bytes, results, signal, termQuery, previousSet = null) {
     updateProgress(94, 'Matching the drawing index and sheet IDs...');
     const { PDFDocument, PDFHexString, PDFName, moveTo, lineTo, closePath, fill, setFillingRgbColor,
       setGraphicsState } = window.PDFLib;
@@ -631,12 +643,12 @@
         page.cleanup();
       }
       classifyDocument(results, layouts);
-      const lookalikes = results.map((result) => [...result.text.matchAll(EQUIPMENT_LOOKALIKE_RE)].map((match) => match[0].toUpperCase()));
+      const lookalikes = results.map((result) => [...result.text.matchAll(EQUIPMENT_LOOKALIKE_RE)].map((match) => normalizeTag(match[0])));
       const aliases = HvacSheetNavigation.equipmentAliases(results, lookalikes);
       for (let i = 0; i < results.length; i++) {
         const result = results[i];
         const specNumber = result.specification?.number;
-        result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : specNumber.startsWith('23 ') ? specNumber : '';
+        result.mechanicalSection = specNumber === undefined ? mechanicalSection(result) : /^(?:23|25) /.test(specNumber) ? specNumber : '';
         result.mechanical = result.specification ? Boolean(result.mechanicalSection) : isMechanical(result, result.mechanicalSection);
         result.bidNotes = result.specification ? scanControlsSpecification(result, precedingRequirement(results[i - 1], result)) :
           result.categories.includes('sheet_index') ? [] : scanBidNotes(result.text, result.mechanical,
@@ -646,10 +658,18 @@
         result.tags = [...new Set(candidates.map((tag) => aliases.get(tag) || tag))].sort();
         result.inferredTags = result.tags.filter((tag) => !exact.has(tag));
       }
-      const takeoff = buildTakeoff(results.filter((page) => !page.specification));
+      const takeoff = buildTakeoff(results.filter((page) => !page.specification), results.filter((page) => page.specification));
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
         row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
       const { byPage, notesByTopic, specifications } = collectBookmarkEvidence(results, takeoff);
+      const changes = previousSet ? { ...HvacSetCompare.compareSets(previousSet.items, HvacSetCompare.analyzeSet(results)),
+        documents: previousSet.documents, unreadablePages: previousSet.unreadablePages } : null;
+      for (const item of changes?.added || []) {
+        if (!byPage.has(item.pageNumber)) byPage.set(item.pageNumber, []);
+        byPage.get(item.pageNumber).push({ phrase: item.phrase, excerpt: item.excerpt, subject: 'Added since previous set',
+          target: item, allowRepeated: item.kind === 'Equipment tag' || item.kind === 'Spec section',
+          requireContext: item.kind === 'Spec requirement' });
+      }
       const termHits = termQuery?.terms.length ? HvacTermSearch.searchPages(results.map((result) => ({
         pageNumber: result.pageNumber, text: result.text,
         reference: result.specification?.number || result.sheets[0] || ''
@@ -738,15 +758,15 @@
         [...section.notes.values()].filter((note) => !bookmarkViews.has(note)).map((note) => ({
           section: section.title, pageNumber: note.pageNumber, excerpt: note.excerpt
         })));
-      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits);
-      return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff, specifications, termHits };
+      buildNativePdfBookmarks(output, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits, changes);
+      return { bytes: await output.save({ updateFieldAppearances: false }), indexLinks, takeoff, specifications, termHits, changes };
     } finally {
       signal.removeEventListener('abort', cancel);
       if (!signal.aborted) await task.destroy();
     }
   }
 
-  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits = []) {
+  function buildNativePdfBookmarks(pdf, results, pages, takeoff, hasIndexLinks, notesByTopic, bookmarkViews, specifications, termHits = [], changes = null) {
     const { PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef } = window.PDFLib;
     const ctx = pdf.context;
     const sections = [];
@@ -780,10 +800,19 @@
         evidenceEntry([source, fact.reference].filter(Boolean).join(' · '), fact.pageNumber, fact))
     }));
     const discrepancyGroups = differences.length ? [{ title: 'Possible plan / spec discrepancies', children: differences }] : [];
-    if (takeoff.reviewGroups.length || noteGroups.length || differences.length) {
+    const added = HvacSetCompare.kindOrder.map((kind) => ({
+      title: kind === 'Spec section' ? 'Spec sections' : kind + 's',
+      children: (changes?.added || []).filter((item) => item.kind === kind).map((item) => {
+        const result = pageByNumber.get(item.pageNumber);
+        const where = item.kind === 'Equipment tag' || item.kind === 'Plan note' ? result.sheets[0] || '' : '';
+        return evidenceEntry(shortLabel([where, item.label].filter(Boolean).join(' ')), item.pageNumber, item);
+      })
+    })).filter((group) => group.children.length);
+    const changeGroups = added.length ? [{ title: 'Added since previous set', children: added }] : [];
+    if (takeoff.reviewGroups.length || noteGroups.length || differences.length || changeGroups.length) {
       sections.push({
         title: 'Bid Review', collapsed: true,
-        children: [...discrepancyGroups, ...noteGroups, ...takeoff.reviewGroups.map(({ title, items }) => ({
+        children: [...changeGroups, ...discrepancyGroups, ...noteGroups, ...takeoff.reviewGroups.map(({ title, items }) => ({
           title,
           children: [...items].sort(mechanicalFirst).map((item) => {
             const { pageNumber, tags } = item;
@@ -1060,7 +1089,36 @@
     }
   }
 
-  async function processDocuments(files, signal, isSample, termQuery) {
+  // The previous set is read for text only, without OCR, and goes through the same
+  // specification detection as the current set so both sides are read the same way.
+  async function readPreviousSet(files, signal) {
+    const pages = [];
+    const documents = [];
+    let unreadablePages = 0;
+    for (const [i, file] of files.entries()) {
+      updateProgress(90, `Reading previous set: ${file.name}…`);
+      let task;
+      try {
+        task = openPreview(new Uint8Array(await file.arrayBuffer()));
+        const pdf = await task.promise;
+        const doc = await inspectSource(pdf, signal, () => {});
+        const results = doc.pageMeta.map((info) => pageResult(info, ''));
+        const role = documentRole(results, file.name) || 'plans';
+        if (role !== 'plans') identifySpecifications(results, role === 'specifications' ? 0 : undefined);
+        unreadablePages += doc.ocrPages.length;
+        for (const result of results) pages.push({ ...result, pageNumber: pages.length + 1 });
+        documents.push({ name: file.name, role, pages: results.length });
+      } catch (error) {
+        throw new Error(describeError(error, file.name), { cause: error });
+      } finally {
+        if (task) await task.destroy().catch(() => {});
+      }
+      signal.throwIfAborted();
+    }
+    return { items: HvacSetCompare.analyzeSet(pages), documents, unreadablePages };
+  }
+
+  async function processDocuments(files, signal, isSample, termQuery, previousFiles = []) {
     const { PDFDocument, StandardFonts } = window.PDFLib;
     const documents = [];
     const previews = [];
@@ -1138,8 +1196,9 @@
           results.push(result);
         }
       }
+      const previousSet = previousFiles.length ? await readPreviousSet(previousFiles, signal) : null;
       const searchable = await outPdf.save({ updateFieldAppearances: false });
-      const output = await finishPdfNavigation(searchable, results, signal, termQuery);
+      const output = await finishPdfNavigation(searchable, results, signal, termQuery, previousSet);
       return { ...output, results, sources: ordered.map(({ name, role }) => ({ name, role })) };
     } finally {
       signal.removeEventListener('abort', cancelPreviews);
@@ -1159,17 +1218,29 @@
     state.fileName = output.sources[0].name;
     state.specificationsFile = output.sources.find((source) => source.role === 'specifications')?.name || '';
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
+    state.exclusions = HvacExclusions.draftExclusions({ results: output.results, specifications: output.specifications });
+    document.getElementById('proposalGroup').hidden = !state.exclusions.length;
     el.bidReviewHint.hidden = !output.specifications.differences.length && !output.takeoff.reviewGroups.length &&
       !output.results.some((page) => !page.specification && page.bidNotes.length);
     el.outputName.textContent = outputPdfName();
     const specPages = output.results.filter((page) => page.specification).length;
-    el.resultSummary.textContent = [
-      formatCount(output.results.length, 'page processed', 'pages processed'),
-      specPages ? formatCount(specPages, 'specification page') : '',
-      formatCount(new Set(output.takeoff.references.map((ref) => ref.pageNumber)).size, 'controls reference page'),
-      formatCount(output.indexLinks, 'index link'),
-      output.specifications.differences.length ? formatCount(output.specifications.differences.length, 'possible discrepancy', 'possible discrepancies') : ''
-    ].filter(Boolean).join(' · ');
+    // Counts read like the cells of a drawing title block: a short label over the value.
+    el.resultSummary.replaceChildren(...[
+      ['Pages', output.results.length],
+      ['Spec pages', specPages],
+      ['Controls sources', new Set(output.takeoff.references.map((ref) => ref.pageNumber)).size],
+      ['Takeoff tags', output.takeoff.rows.length],
+      ['Index links', output.indexLinks],
+      ['Possible discrepancies', output.specifications.differences.length]
+    ].filter(([label, value]) => value || label === 'Pages' || label === 'Takeoff tags').map(([label, value]) => {
+      const cell = document.createElement('div');
+      const term = document.createElement('dt');
+      const count = document.createElement('dd');
+      term.textContent = label;
+      count.textContent = value.toLocaleString();
+      cell.append(term, count);
+      return cell;
+    }));
     const review = output.results.flatMap((page) => page.indexRows).filter((row) => !row.page).length;
     const blank = output.results.filter((page) => !page.text.trim()).length;
     const warnings = [];
@@ -1181,6 +1252,12 @@
     el.termSummary.textContent = output.termHits.length ? `Found ${output.termHits.length - missing.length} of ${formatCount(output.termHits.length, 'term')}` +
       (missing.length ? `. Not found: ${missing.join(', ')}.` : '. See Find Terms in the PDF bookmarks.') : '';
     el.termSummary.hidden = !output.termHits.length;
+    state.changes = output.changes;
+    const changes = output.changes;
+    el.changeSummary.textContent = changes ? `Since the previous set: ${changes.added.length} added and ${changes.removed.length} removed. ` +
+      (changes.added.length ? 'See Bid Review → Added since previous set. ' : '') + 'The Excel workbook lists both.' +
+      (changes.unreadablePages ? ` ${formatCount(changes.unreadablePages, 'page')} of the previous set had no selectable text and could not be compared.` : '') : '';
+    el.changeSummary.hidden = !changes;
     el.progressStrip.hidden = true;
     el.exportGroup.hidden = false;
     el.auxiliary.hidden = false;
@@ -1250,7 +1327,7 @@
     el.progressHeading.focus();
 
     try {
-      const output = await processDocuments(files, signal, isSample, termQuery);
+      const output = await processDocuments(files, signal, isSample, termQuery, isSample ? [] : state.previousFiles);
       signal.throwIfAborted();
       if (output) showResult(output);
       else showChooser();
@@ -1545,6 +1622,10 @@
         term: term.label, aliases: term.aliases, total: term.total,
         pages: term.pages.map(({ pageNumber, reference, count, context }) => ({ page: pageNumber, reference, count, context }))
       })),
+      changes_since_previous_set: state.changes ? {
+        previous_documents: state.changes.documents, unreadable_previous_pages: state.changes.unreadablePages,
+        added: state.changes.added, removed: state.changes.removed
+      } : null,
       terms_not_found: (state.termHits || []).filter((term) => !term.pages.length).map((term) => term.label),
       total_pages: state.results.length,
       links: {
@@ -1557,6 +1638,50 @@
       pages: state.results
     };
     triggerDownload(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `${baseStem()}_extracted.json`);
+  });
+
+  function updatePreviousSelection() {
+    el.previousFiles.replaceChildren(...state.previousFiles.map((file) => {
+      const item = document.createElement('li');
+      item.textContent = file.name;
+      return item;
+    }));
+    el.previousFiles.hidden = !state.previousFiles.length;
+    el.btnClearPrevious.hidden = !state.previousFiles.length;
+    el.compareCount.textContent = state.previousFiles.length ? `(${formatCount(state.previousFiles.length, 'PDF')})` : '';
+  }
+  el.btnChoosePrevious.addEventListener('click', () => el.previousInput.click());
+  el.previousInput.addEventListener('change', () => {
+    state.previousFiles = [...el.previousInput.files].filter((file) => /\.pdf$/i.test(file.name) || file.type === 'application/pdf');
+    el.previousInput.value = '';
+    updatePreviousSelection();
+  });
+  el.btnClearPrevious.addEventListener('click', () => {
+    state.previousFiles = [];
+    updatePreviousSelection();
+    el.btnChoosePrevious.focus();
+  });
+
+  el.btnDownloadWorkbook.addEventListener('click', () => {
+    if (!state.results.length) return;
+    const sheets = HvacWorkbook.bidReviewSheets({
+      sources: state.sources, results: state.results, takeoff: state.takeoff, specifications: state.specifications,
+      termHits: state.termHits || [], exclusions: state.exclusions || [], changes: state.changes
+    });
+    triggerDownload(new Blob([HvacWorkbook.xlsx(sheets)], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    }), `${baseStem()}_bid_review.xlsx`);
+  });
+
+  el.btnCopyExclusions.addEventListener('click', async () => {
+    const text = HvacExclusions.exclusionsText(state.exclusions || []);
+    try {
+      await navigator.clipboard.writeText(text);
+      el.notice.textContent = `Copied ${state.exclusions.length} draft items. Edit them before they go in a proposal.`;
+    } catch {
+      triggerDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${baseStem()}_draft_exclusions.txt`);
+      el.notice.textContent = 'Clipboard unavailable, so the draft downloaded as a text file.';
+    }
   });
 
   el.btnDownloadTakeoff.addEventListener('click', () => {

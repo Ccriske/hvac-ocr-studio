@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HVAC OCR Studio</title>
   <meta name="description" content="Prepare mechanical drawings and specifications for Bluebeam Revu.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
   <link rel="stylesheet" href="./studio.css">
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -15,6 +18,9 @@
   <script defer src="./controls-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
   <script defer src="./term-search.js"></script>
+  <script defer src="./exclusions.js"></script>
+  <script defer src="./set-compare.js"></script>
+  <script defer src="./workbook.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -51,6 +57,16 @@
             <label><input id="termCase" type="checkbox"> Match case</label>
             <label><input id="termRegex" type="checkbox"> Regular expressions</label>
           </div>
+        </details>
+        <details id="comparePanel" class="terms">
+          <summary>Compare with a previous set <span id="compareCount" class="muted"></span></summary>
+          <p class="note">Choose the earlier issue of the same documents, such as the bid set before an addendum. Studio lists controls tags, plan notes, spec sections, and spec requirements that were added or removed. Use PDFs with selectable text.</p>
+          <input id="previousInput" type="file" accept="application/pdf,.pdf" multiple hidden>
+          <div class="term-options">
+            <button id="btnChoosePrevious" class="secondary" type="button">Choose previous PDFs</button>
+            <button id="btnClearPrevious" class="text-button" type="button" hidden>Clear</button>
+          </div>
+          <ul id="previousFiles" class="file-list" aria-label="Previous set PDFs" hidden></ul>
         </details>
         <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Process</button></div>
         <p class="privacy">Your PDFs stay on this device.</p>
@@ -90,13 +106,28 @@
       <section id="exportGroup" aria-labelledby="resultHeading" hidden>
         <h2 id="resultHeading">Ready for Bluebeam</h2>
         <p id="outputName" class="filename"></p>
-        <div class="actions">
-          <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
-          <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
+        <dl id="resultSummary" class="title-block"></dl>
+        <div class="deliverables">
+          <section class="deliverable" aria-labelledby="forBluebeam">
+            <h3 id="forBluebeam">Bluebeam</h3>
+            <p>Bookmarks and highlighted evidence</p>
+            <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
+          </section>
+          <section class="deliverable" aria-labelledby="forEstimate">
+            <h3 id="forEstimate">Estimate</h3>
+            <p>Takeoff, counts, notes, and spec requirements</p>
+            <button id="btnDownloadWorkbook" class="secondary" type="button">Download Excel workbook</button>
+            <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
+          </section>
+          <section id="proposalGroup" class="deliverable" aria-labelledby="forProposal" hidden>
+            <h3 id="forProposal">Proposal</h3>
+            <p>Draft exclusions and clarifications, each with its source</p>
+            <button id="btnCopyExclusions" class="secondary" type="button">Copy draft exclusions</button>
+          </section>
         </div>
-        <p id="resultSummary" class="metrics"></p>
         <p id="resultWarning" class="warning" hidden></p>
         <p id="termSummary" class="handoff" hidden></p>
+        <p id="changeSummary" class="changes" hidden></p>
         <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
         <div class="auxiliary">
           <button id="btnNewFile" class="text-button" type="button">Process another set</button>

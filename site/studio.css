@@ -1,19 +1,23 @@
 :root {
   color-scheme: light;
-  font: 16px/1.55 system-ui, sans-serif;
-  --ink: #17343a;
-  --muted: #425e64;
-  --line: #cadcde;
+  font: 16px/1.55 Archivo, system-ui, sans-serif;
+  font-variation-settings: "wdth" 100;
+  /* EMCOR teal for actions; Bluebeam's highlighter yellow marks what changed or needs attention. */
+  --ink: #15313a;
+  --muted: #47626a;
+  --line: #c9d9da;
   --teal: #007385;
-  --teal-dark: #005565;
-  --wash: #f2f7f7;
+  --teal-dark: #00515d;
+  --wash: #edf3f3;
+  --marker: #ffdf4f;
+  --marker-wash: #fff6c8;
   color: var(--ink);
   background: var(--wash);
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
 [hidden] { display: none !important; }
-.shell { width: min(100% - 2rem, 43rem); margin-inline: auto; }
+.shell { width: min(100% - 2rem, 46rem); margin-inline: auto; }
 .site-header { background: #fff; border-top: 4px solid var(--teal); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: .9rem; font-weight: 680; padding-block: .9rem; }
 .brand img { display: block; width: 7.5rem; height: auto; }
@@ -21,8 +25,8 @@ body { margin: 0; }
 main { padding-block: clamp(2rem, 7vw, 4.2rem) 3rem; }
 .intro { margin-bottom: 1.8rem; }
 h1, h2, p { margin: 0; }
-h1 { font-size: clamp(1.85rem, 5vw, 2.65rem); line-height: 1.13; letter-spacing: -.035em; }
-h2 { font-size: clamp(1.3rem, 4vw, 1.7rem); line-height: 1.25; }
+h1 { font-size: clamp(1.9rem, 5.4vw, 2.9rem); line-height: 1.08; letter-spacing: -.02em; font-weight: 780; font-stretch: 112%; font-variation-settings: "wdth" 112; max-width: 21ch; }
+h2 { font-size: clamp(1.35rem, 4vw, 1.75rem); line-height: 1.2; font-weight: 740; font-variation-settings: "wdth" 108; }
 .intro p { color: var(--muted); margin-top: .65rem; }
 .card {
   background: #fff; border: 1px solid var(--line); border-radius: .9rem;
@@ -34,7 +38,7 @@ h2 { font-size: clamp(1.3rem, 4vw, 1.7rem); line-height: 1.25; }
   gap: .6rem; border: 2px dashed #92b4b9; border-radius: .55rem; background: #f6fafa;
 }
 .drop-zone p, .privacy, .filename, .handoff { color: var(--muted); }
-.drop-zone.drop-active { background: #e5f3f4; border-color: var(--teal); }
+.drop-zone.drop-active { background: var(--marker-wash); border-color: #c9a400; }
 .privacy { font-size: .875rem; text-align: center; margin-top: .85rem; }
 button { font: inherit; cursor: pointer; }
 .primary, .secondary {
@@ -57,19 +61,22 @@ button:disabled { opacity: .6; cursor: default; }
 #progressMeta { flex: none; font-variant-numeric: tabular-nums; }
 progress { display: block; inline-size: 100%; block-size: .75rem; accent-color: var(--teal); margin: .4rem 0 1.2rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.15rem; }
-.metrics { font-weight: 600; margin-top: 1.2rem; }
 .handoff, .warning, .error, .notice { margin-top: .7rem; }
 .warning, .error, .notice:not(:empty) { padding: .65rem .8rem; border-radius: .4rem; }
 .warning { background: #fff4d6; color: #633e00; }
 .error { background: #fcebea; color: #831a27; }
 .notice:not(:empty) { background: var(--wash); color: var(--muted); }
 .notice:empty { margin: 0; }
-kbd { font: 600 .88em system-ui, sans-serif; padding: .1em .3em; background: var(--wash); border-radius: .2em; }
+kbd { font: 600 .88em Archivo, system-ui, sans-serif; padding: .1em .3em; background: var(--wash); border-radius: .2em; }
 details summary { cursor: pointer; font-weight: 620; }
 .auxiliary { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: .65rem 1.5rem; margin-top: .85rem; }
 .auxiliary summary, .text-button { min-height: 44px; padding: .55rem .2rem; }
 .text-button { color: var(--teal-dark); background: none; border: 0; text-decoration: underline; text-underline-offset: .17em; }
 .terms { margin-top: 1rem; border: 1px solid var(--line); border-radius: .5rem; padding: .2rem .8rem .8rem; }
+/* Find terms and Compare read as one list of options, not two separate boxes. */
+.terms:has(+ .terms) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.terms + .terms { margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+.terms[open] summary { color: var(--teal-dark); }
 .terms summary { min-height: 44px; display: flex; align-items: center; gap: .4rem; }
 .terms textarea { display: block; width: 100%; font: .9rem/1.45 ui-monospace, monospace; padding: .5rem; margin-top: .6rem;
   border: 1px solid var(--line); border-radius: .35rem; resize: vertical; color: var(--ink); background: #fff; }
@@ -79,6 +86,32 @@ details summary { cursor: pointer; font-weight: 620; }
 .terms .note { margin-top: .2rem; }
 code { font: .9em ui-monospace, monospace; background: var(--wash); padding: .05em .3em; border-radius: .2em; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Result counts as a drawing title block: ruled cells, a small label over each value. */
+.title-block {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(7.25rem, 1fr));
+  margin: 1.1rem 0 0; background: #fff; border: 1.5px solid var(--ink); overflow: hidden;
+}
+/* Each cell rules its right and bottom edge; the frame clips rules that reach the edge. */
+.title-block div { padding: .45rem .65rem .5rem; box-shadow: 1px 1px 0 0 var(--ink); }
+.title-block dt { font-size: .78rem; line-height: 1.3; color: var(--muted); font-variation-settings: "wdth" 80; }
+.title-block dd {
+  margin: .1rem 0 0; font-size: 1.55rem; line-height: 1.1; font-weight: 720;
+  font-variant-numeric: tabular-nums; font-variation-settings: "wdth" 92;
+}
+.deliverables { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 1.25rem 1.5rem; margin-top: 1.5rem; }
+.deliverable { display: flex; flex-direction: column; gap: .45rem; border-top: 3px solid var(--line); padding-top: .7rem; }
+.deliverable:first-child { border-top-color: var(--teal); }
+.deliverable h3 { margin: 0; font-size: 1.05rem; font-weight: 720; }
+.deliverable p { color: var(--muted); font-size: .9rem; line-height: 1.4; margin-bottom: .2rem; }
+@media (min-width: 640px) { .deliverable p { min-height: 2.8em; } }
+.deliverable button { width: 100%; }
+.changes { margin-top: .9rem; padding: .55rem .8rem; background: var(--marker-wash); border-left: 4px solid var(--marker); }
+::selection { background: var(--marker); color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .primary, .secondary { transition: background-color .12s ease; }
+}
+
 @media (max-width: 440px) {
   .actions button { width: 100%; }
 }

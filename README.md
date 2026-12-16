@@ -7,7 +7,9 @@
 1. Drop the plan and specification PDFs into the same area, in any order, or use **Choose PDFs**. Select **Process**. A single plan set, specification volume, or combined PDF works too. Studio checks the content for sheet labels, drawing indexes, and specification sections. If it can’t identify a file, it asks you to choose its type.
 2. Studio checks each page for selectable text. If it recommends OCR, open the original PDF in Revu and use **Document → OCR**. Save the PDF and choose the saved copy in Studio. Use **Run OCR here** to process the flagged pages in your browser. The sample runs its browser OCR automatically.
 3. Select **Download PDF** and open it in Bluebeam Revu. Multi-file exports place plan and combined PDFs before separate specifications. The first PDF in the resulting order supplies the original bookmarks. Appended PDFs get Studio bookmarks. Keep the originals for their document-level navigation.
-4. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
+4. Select **Download Excel workbook** for one file to share with estimators and sales: a summary, the takeoff, equipment counts by type, draft exclusions, plan notes, spec requirements, possible discrepancies, changes since a previous set, and Find terms hits. PDF page numbers refer to the downloaded PDF.
+5. Select **Copy draft exclusions** to paste a numbered list of exclusions, clarifications, and inclusions into a proposal. See [Draft exclusions and clarifications](#draft-exclusions-and-clarifications).
+6. Select **Download takeoff CSV** when the app finds equipment references on controls source sheets. **Review processing details** contains the JSON report for unresolved drawing-index rows and other extraction details.
 
 ## Open the export in Bluebeam Revu
 
@@ -31,15 +33,34 @@ Each term found gets a group under **Find Terms** in the Bookmarks panel, with o
 
 ## Prepare a controls estimate
 
-In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and any detected Division 23 controls specifications. A sheet that contains a schematic and a points list can appear in both groups.
+In Bluebeam, expand **Controls Takeoff** for source pages grouped by control schematics, sequences of operation, points lists, equipment schedules, controls notes, and the Division 23 09 and Division 25 controls specification sections (one bookmark per section). A sheet that contains a schematic and a points list can appear in both groups.
 
 **Bid Review** links to plan notes that change the controls price: trade responsibility for controls items (who furnishes, installs, or wires them), conduit and control power, integration and interlocks, and testing and closeout on controls sheets. Each note appears under one topic. Each scope note gets its own bookmark named for the item. Other topics get one bookmark per keyword on a sheet. “See Section…” references and general trade notes, such as cutting and patching or test and balance, are not bookmarked. It scans the full PDF, including electrical notes with controls context, and highlights the matching phrase when it can locate it accurately. It also groups possible tag variants, existing or demolition scope, and missing exact schedule matches. The takeoff CSV carries the equipment review notes, and the JSON report carries excerpts from the document-wide scan. Confirm the full requirement and scope on the source sheet.
 
-Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. **Type** holds the equipment family (AHU, VAV, EF…) for pivoting counts. **Schedule data (verify)** lists ratings such as CFM, GPM, HP, and tons printed on the tag’s schedule row. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
+Select **Download takeoff CSV** for one row per equipment tag found on a schedule, schematic, sequence, or points-list sheet. Compound tags such as VAV-1-01 and VAV-1-02 stay separate rows, and long family names are read with or without a hyphen (AHU-1, AHU 1, AHU1). A sequence of operations specification section (23 09 93) is cited in **Sequences of operation** for tags that also appear on the drawings. **Type** holds the equipment family (AHU, VAV, EF…) for pivoting counts. **Schedule data (verify)** lists ratings such as CFM, GPM, HP, and tons printed on the tag’s schedule row, including a row that wraps onto the next line. Each source column shows the sheet ID and PDF page where available. An unqualified entry means the exact tag appears on that page. **Typical, verify** marks a possible match from an explicitly labeled typical detail for the equipment family. **OCR match, verify** marks a corrected OCR lookalike. A tag can appear on a page as part of an interlock or another system’s detail, so confirm applicability on the drawing.
 
 Equipment tags are highlighted when they are evidence for a Bid Review item. Verify the applicable scope, quantities, and system assemblies before entering them in BidTracer. The **Verified quantity** and **BidTracer system or assembly** columns start blank.
 
 The CSV is a review worksheet. It does not connect to BidTracer or populate an estimate.
+
+## Compare with a previous set
+
+Open **Compare with a previous set** before you select **Process**, and choose the earlier issue of the same documents, such as the bid set before an addendum. Studio reads both sets the same way and lists equipment tags, controls plan notes, spec sections, and controls spec requirements that were added or removed.
+
+- In Bluebeam, open **Bid Review → Added since previous set**. Each added item opens at its highlight in the new set.
+- The Excel workbook's **Changes** sheet lists added and removed items. Removed items cite the page in the previous set.
+- Reworded requirements appear as one removed and one added item.
+- The previous set is read without OCR. Run OCR in Revu first if it is a scan. The results screen says how many previous pages had no selectable text.
+
+## Draft exclusions and clarifications
+
+Studio turns its scope findings into a starting list for the proposal. Each item quotes and cites its sheet or section.
+
+- **Exclusions** come from notes that put an item by others, by the owner, or not in contract.
+- **Clarifications** come from furnish, install, and wiring splits, existing-system work, manufacturer requirements, and possible plan / spec discrepancies (with a blank for the basis of the bid).
+- **Inclusions** come from closeout requirements with a duration, such as a 2-year warranty or 16 hours of training.
+
+The list is a draft. Edit the wording and confirm the scope before it goes in a proposal.
 
 ## How sheet identification works
 
@@ -53,7 +74,7 @@ Studio looks for usable selectable text, including text saved by OCR and text em
 
 ## Data handling
 
-Studio processes PDFs in your browser. The app loads its PDF and OCR libraries from public CDNs. Project PDFs stay on your device.
+Studio processes PDFs in your browser. The app loads its PDF and OCR libraries from public CDNs and its typeface (Archivo) from Google Fonts. Project PDFs stay on your device.
 
 ## Branding
 
@@ -63,6 +84,6 @@ The header uses the [EMCOR logo from EMCOR Group’s SEC filing](https://www.sec
 
 - GitHub Pages deploys the static files in `site/` from `main`. There is no build step.
 - For local development, run `python -m http.server 8000 --directory site` and open `http://localhost:8000`.
-- Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, and controls takeoff tests.
+- Run `node --test tests/*.test.cjs` for the export layout, OCR preflight, controls takeoff, workbook, exclusions, and set compare tests.
 - The Pages workflow runs these tests on every pull request and push to `main`, and deploys only if they pass.
 
