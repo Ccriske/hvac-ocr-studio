@@ -45,7 +45,7 @@
     'progressMeta', 'progressBar', 'btnCancel', 'activeFileName',
     'ocrPrompt', 'ocrPromptHeading', 'ocrPromptSummary', 'btnBackToChooser', 'btnRunOcr',
     'exportGroup', 'outputName', 'resultSummary', 'resultWarning', 'bidReviewHint',
-    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadWorkbook', 'btnCopyExclusions', 'btnDownloadJson', 'processingError', 'notice',
+    'btnDownloadPdf', 'btnNewFile', 'btnDownloadTakeoff', 'btnDownloadBom', 'btnDownloadWorkbook', 'btnCopyExclusions', 'btnDownloadJson', 'processingError', 'notice',
     'comparePanel', 'compareCount', 'previousInput', 'btnChoosePrevious', 'btnClearPrevious', 'previousFiles', 'changeSummary',
     'termPanel', 'termCount', 'termInput', 'termPreset', 'termWholeWord', 'termCase', 'termRegex', 'termSummary'
   ].map((id) => [id, document.getElementById(id)]));
@@ -665,6 +665,9 @@
         result.inferredTags = result.tags.filter((tag) => !exact.has(tag));
       }
       const takeoff = buildTakeoff(results.filter((page) => !page.specification), results.filter((page) => page.specification));
+      takeoff.bom = HvacBom.buildBom(takeoff.units, new Map(results.map((result) => [result.pageNumber, {
+        text: result.text, label: result.sheets[0] || result.specification?.number || 'p.' + result.pageNumber
+      }])));
       const hasIndexLinks = results.some((result) => result.indexRows.some((row) => row.page &&
         row.page !== result.pageNumber && layouts[result.pageNumber - 1].rows.get(sheetKey(row.number))?.rect));
       const { byPage, notesByTopic, specifications } = collectBookmarkEvidence(results, takeoff);
@@ -1246,6 +1249,7 @@
     state.fileName = output.sources[0].name;
     state.specificationsFile = output.sources.find((source) => source.role === 'specifications')?.name || '';
     el.btnDownloadTakeoff.hidden = !output.takeoff.rows.length;
+    el.btnDownloadBom.hidden = !output.takeoff.bom.rows.length;
     state.exclusions = HvacExclusions.draftExclusions({ results: output.results, specifications: output.specifications });
     document.getElementById('proposalGroup').hidden = !state.exclusions.length;
     el.bidReviewHint.hidden = !output.specifications.differences.length && !output.takeoff.reviewGroups.length &&
@@ -1712,10 +1716,15 @@
     }
   });
 
+  const downloadCsv = (headers, rows, suffix) => {
+    const content = [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    triggerDownload(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_${suffix}.csv`);
+  };
   el.btnDownloadTakeoff.addEventListener('click', () => {
-    if (!state.takeoff) return;
-    const content = [state.takeoff.headers, ...state.takeoff.rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
-    triggerDownload(new Blob(['\uFEFF', content], { type: 'text/csv;charset=utf-8' }), `${baseStem()}_controls_takeoff.csv`);
+    if (state.takeoff) downloadCsv(state.takeoff.headers, state.takeoff.rows, 'controls_takeoff');
+  });
+  el.btnDownloadBom.addEventListener('click', () => {
+    if (state.takeoff?.bom) downloadCsv(state.takeoff.bom.headers, state.takeoff.bom.rows, 'controls_bom');
   });
 
 })();

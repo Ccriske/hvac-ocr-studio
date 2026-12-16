@@ -194,7 +194,11 @@
     });
     if (takeoffRows.length) {
       sheets.push({ name: 'Takeoff', headers: takeoff.headers, rows: takeoffRows });
-      sheets.push({ name: 'Equipment counts', headers: ['Type', 'Tags found', 'Tags'], rows: counts, widths: [12, 12, 90] });
+      if (takeoff.bom?.rows.length) {
+        sheets.push({ name: 'BOM', headers: takeoff.bom.headers, rows: takeoff.bom.rows, widths: [10, 36, 8, 9, 8, 34, 24, 60] });
+      } else {
+        sheets.push({ name: 'Equipment counts', headers: ['Type', 'Tags found', 'Tags'], rows: counts, widths: [12, 12, 90] });
+      }
     }
     if (exclusions.length) {
       sheets.push({ name: 'Exclusions draft', headers: ['Kind', 'Draft wording', 'Source', 'PDF page', 'Source text'],
