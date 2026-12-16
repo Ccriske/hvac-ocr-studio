@@ -277,3 +277,32 @@ test('ignores manufacturer lists and warranties outside controls context', () =>
   identifySpecifications([plan, spec]);
   assert.deepEqual(compareRequirements([plan, spec]), []);
 });
+
+test('reads numbered manufacturer lists and drops lists with unknown makers or approved equals', () => {
+  const plan = { ...page(1, 'Acceptable BAS manufacturers are Johnson Controls and Siemens.', ['M-701']), inferredTitle: 'Mechanical Controls' };
+  const listed = (items) => page(2, ['SECTION 23 09 23', 'A. Manufacturers: Subject to compliance with requirements, provide products by one of the following:', ...items,
+    'B. Control panels shall be NEMA 1.'].join('\n'));
+  const compare = (spec) => { identifySpecifications([plan, spec]); return compareRequirements([plan, spec]); };
+  const [difference] = compare(listed(['1. Honeywell', '2. Automated Logic.']));
+  assert.equal(difference.title, 'BAS manufacturers');
+  assert.equal(difference.specifications.value, 'Automated Logic, Honeywell');
+  assert.deepEqual(compare(listed(['1. Honeywell', '2. Acme Controls'])), []);
+  assert.deepEqual(compare(listed(['1. Honeywell', '2. Approved equal'])), []);
+  assert.deepEqual(compare(listed(['1. Siemens', '2. Johnson Controls'])), []);
+});
+
+test('rejects partial amounts, look-alike BAS words, and alternative or negated power assignments', () => {
+  const run = (planText, specText) => {
+    const plan = page(1, planText, ['M-401']);
+    const spec = page(2, 'SECTION 23 09 23\n' + specText);
+    identifySpecifications([plan, spec]);
+    return compareRequirements([plan, spec]);
+  };
+  assert.deepEqual(run('The base warranty for the pump shall be five years.', 'The BAS warranty shall be one year.'), []);
+  assert.deepEqual(run('The BAS warranty shall be 1.5 years.', 'The BAS warranty shall be 18 months.'), []);
+  assert.deepEqual(run('Provide forty-eight hours of BAS training.', 'Provide 8 hours of training.'), []);
+  assert.deepEqual(run('Control power shall be provided by Division 26 or the controls contractor.',
+    'Control power shall be provided by the controls contractor.'), []);
+  assert.deepEqual(run('Control power shall not be provided by Division 26.',
+    'Control power shall be provided by the controls contractor.'), []);
+});

@@ -235,10 +235,11 @@
   const trends = new RegExp('\\b' + bas + '\\s+TREND(?:ING|\\s+LOGS?)?\\b', 'i');
   const conditional = /\b(?:EXCEPT|UNLESS|IF|WHERE|WITHIN|OUTDOORS?|ABOVE|BELOW|MECHANICAL ROOMS?|PLENUMS?|BACKBONE|FIELD BUS|FIELDBUS|SUBNETWORK|SEGMENT|EACH POINT|SELECTED POINTS)\b/i;
   const directive = /\b(?:SHALL|MUST|MAY|REQUIRED|PERMITTED|INSTALL|PROVIDE|USE)\b/i;
-  const controlsTopic = new RegExp('\\b' + bas + '|\\b(?:TEMPERATURE\\s+)?CONTROLS?\\s+(?:SYSTEM|CONTRACTOR|SUBCONTRACTOR|WORK)\\b', 'i');
+  const controlsTopic = new RegExp('\\b' + bas + '\\b|\\b(?:TEMPERATURE\\s+)?CONTROLS?\\s+(?:SYSTEM|CONTRACTOR|SUBCONTRACTOR|WORK)\\b', 'i');
   const numberWords = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5, SIX: 6, EIGHT: 8, TEN: 10, TWELVE: 12, SIXTEEN: 16,
     TWENTY: 20, 'TWENTY-FOUR': 24, THIRTY: 30, 'THIRTY-TWO': 32, FORTY: 40, EIGHTY: 80 };
-  const amount = '(\\d+|' + Object.keys(numberWords).join('|') + ')(?:\\s*\\((\\d+)\\))?\\s*[- ]?\\s*';
+  // The lookbehind keeps 1.5 or forty-eight from matching as 5 or eight.
+  const amount = '(?<![\\w.,-])(\\d+|' + Object.keys(numberWords).join('|') + ')(?:\\s*\\((\\d+)\\))?\\s*[- ]?\\s*';
   const count = (word, digits) => Number(digits || numberWords[word.toUpperCase()] || word);
   // Exclusions for open-ended or split values that cannot be compared one to one.
   const openEnded = /\b(?:AT LEAST|AT MOST|MINIMUM|MAXIMUM|NOT LESS|UP TO|OR|EACH|PER|ADDITIONAL|EXTENDED)\b/i;
@@ -259,19 +260,60 @@
   const controlPower = /\b(?:CONTROL\s+POWER|120\s*V(?:AC)?\s+(?:POWER|CIRCUITS?)\s+(?:FOR|TO)\s+(?:ALL\s+)?(?:BAS|DDC|CONTROLS?)\b|POWER\s+(?:FOR|TO)\s+(?:ALL\s+)?(?:BAS|DDC|CONTROLS?)\s+(?:PANELS?|CONTROLLERS?|DEVICES?))/i;
   const powerParty = /\b(?:BY|UNDER|FURNISHED|PROVIDED|RESPONSIBILITY\s+OF)\s+(?:THE\s+)?(DIVISION\s*(2[3-6])|DIV\.?\s*(2[3-6])|(ELECTRICAL|MECHANICAL|TEMPERATURE\s+CONTROLS?|CONTROLS?|BAS)\s+(?:SUB)?CONTRACTOR)\b/gi;
 
+  const openManufacturers = /\b(?:APPROVED EQUAL|OR EQUAL|EQUIVALENT|BASIS OF DESIGN|SUBSTITUTIONS?)\b/i;
+  const listHeading = new RegExp(manufacturerList.source + '|\\bMANUFACTURERS?\\s*:', 'i');
+  const listMarker = /^(?:\d+|[A-Z])[.)]$/;
+  const namedManufacturers = (clause) =>
+    manufacturers.map(([name, pattern]) => [name, clause.match(pattern)]).filter(([, match]) => match);
+
   function manufacturerFact(clause, controlsContext) {
     if (!manufacturerList.test(clause) || (!controlsContext && !controlsTopic.test(clause)) ||
-        /\b(?:APPROVED EQUAL|OR EQUAL|EQUIVALENT|BASIS OF DESIGN|SUBSTITUTIONS?)\b/i.test(clause)) return null;
-    const found = manufacturers.map(([name, pattern]) => [name, clause.match(pattern)]).filter(([, match]) => match);
+        openManufacturers.test(clause)) return null;
+    const found = namedManufacturers(clause);
     if (!found.length) return null;
     const value = found.map(([name]) => name).sort().join(', ');
     return { kind: 'manufacturer', value, phrase: found[0][1][0], excerpt: clause };
   }
 
+  // Collects "Acceptable manufacturers:" followed by numbered or lettered items.
+  // An unrecognized maker or "approved equal" item drops the list, since the set would be incomplete.
+  function manufacturerLists(clauses, controlsContext) {
+    const facts = [];
+    let list = null;
+    let afterMarker = false;
+    const flush = () => {
+      if (list?.names.size) {
+        facts.push({ kind: 'manufacturer', value: [...list.names].sort().join(', '), phrase: list.phrase, excerpt: list.excerpt.join(' ') });
+      }
+      list = null;
+    };
+    for (const clause of clauses) {
+      if (listMarker.test(clause)) { afterMarker = true; continue; }
+      const item = afterMarker;
+      afterMarker = false;
+      if (list && item) {
+        const found = namedManufacturers(clause);
+        if (openManufacturers.test(clause)) list = null;
+        else if (found.length) {
+          found.forEach(([name]) => list.names.add(name));
+          list.excerpt.push(clause);
+          continue;
+        } else if (clause.length < 60 && !directive.test(clause)) list = null;
+      }
+      flush();
+      if (/:\W*$/.test(clause) && listHeading.test(clause) && !namedManufacturers(clause).length &&
+          !openManufacturers.test(clause) && (controlsContext || controlsTopic.test(clause))) {
+        list = { names: new Set(), phrase: clause.match(listHeading)[0], excerpt: [clause] };
+      }
+    }
+    flush();
+    return facts;
+  }
+
   function requirements(text, controlsContext) {
     const clauses = text.replace(/\r?\n\s*(?=(?:\d+\.\d+(?:\s|$)|[A-Z][.)]\s|\d+[.)]\s|PART\s+[123]\b))/g, '; ')
       .replace(/\s+/g, ' ').split(/(?<=[.!?;])\s+/);
-    const facts = [];
+    const facts = manufacturerLists(clauses, controlsContext);
     for (const clause of clauses) {
       // Acceptable-manufacturer lists are often written without a directive verb.
       const listed = clause.length <= 420 && !conditional.test(clause) && manufacturerFact(clause, controlsContext);
@@ -323,7 +365,7 @@
           return number ? (number === '26' ? 'Electrical' : 'Mechanical / controls')
             : /^ELECTRICAL/i.test(trade) ? 'Electrical' : 'Mechanical / controls';
         }));
-        if (sides.size === 1) {
+        if (sides.size === 1 && !/\b(?:NOT|OR|EITHER)\b/i.test(clause)) {
           const [value] = sides;
           facts.push({ kind: 'power', value: 'By ' + value.toLowerCase(), phrase: parties[0][0], excerpt: clause });
         }
