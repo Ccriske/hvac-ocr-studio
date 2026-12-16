@@ -253,11 +253,5 @@
     return { references, rows, units, headers: estimateHeaders, reviewGroups };
   }
 
-  function csvCell(value) {
-    const text = String(value);
-    const safe = /^\s*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text;
-    return `"${safe.replace(/"/g, '""')}"`;
-  }
-
-  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, normalizeTag, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff, csvCell };
+  root.HvacControlsTakeoff = { kinds, EQUIPMENT_TAG_RE, normalizeTag, CAPACITY_RE, scheduleData, pageEvidence, buildTakeoff };
 })(globalThis);

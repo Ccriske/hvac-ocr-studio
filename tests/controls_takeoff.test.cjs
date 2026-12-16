@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../site/controls-takeoff.js');
-const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, csvCell, scheduleData } = globalThis.HvacControlsTakeoff;
+const { EQUIPMENT_TAG_RE, pageEvidence, buildTakeoff, scheduleData } = globalThis.HvacControlsTakeoff;
 
 const drawing = (number, sheet, title, text, tags = [], categories = [], source = 'sheet_index') => ({
   pageNumber: number, sheets: [sheet], inferredTitle: title, text, tags, categories, classificationSource: source
@@ -90,10 +90,9 @@ test('merges the same review issue by sheet and skips schedule checks for contro
   ]);
 });
 
-test('extracts controls families and escapes spreadsheet formulas', () => {
+test('extracts controls families', () => {
   assert.deepEqual('HWP-01 DDCP-01 FPVAV-02 CV-01 CD-02 WRH-02'.match(EQUIPMENT_TAG_RE),
     ['HWP-01','DDCP-01','FPVAV-02','CV-01','CD-02','WRH-02']);
-  assert.equal(csvCell(' =A1'), '"\' =A1"');
 });
 
 test('reads ratings from the schedule row', () => {
