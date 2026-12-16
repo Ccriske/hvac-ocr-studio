@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HVAC OCR Studio</title>
-  <meta name="description" content="Prepare mechanical drawings and specifications for Bluebeam Revu.">
+  <title>BAS Takeoff</title>
+  <meta name="description" content="Controls takeoff and BOM from mechanical drawings, bookmarked for Bluebeam Revu.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
@@ -17,9 +17,8 @@
   <script defer src="./spec-review.js"></script>
   <script defer src="./controls-takeoff.js"></script>
   <script defer src="./ocr-preflight.js"></script>
-  <script defer src="./term-search.js"></script>
-  <script defer src="./exclusions.js"></script>
   <script defer src="./set-compare.js"></script>
+  <script defer src="./bom.js"></script>
   <script defer src="./workbook.js"></script>
   <script defer src="./app.js"></script>
 </head>
@@ -27,54 +26,40 @@
   <header class="site-header">
     <div class="shell brand">
       <img src="./assets/emcor-logo.jpg" alt="EMCOR" width="498" height="138">
-      <span>HVAC OCR Studio</span>
+      <span>BAS Takeoff</span>
     </div>
   </header>
   <main class="shell">
     <div class="intro">
-      <h1>Prepare BAS bid documents for Bluebeam</h1>
-      <p>Find controls scope in plans and specifications, then review it in Bluebeam.</p>
+      <h1>Controls takeoff for Bluebeam</h1>
+      <p>Add mechanical drawings and controls specs. Get a bookmarked PDF, a takeoff and a BOM.</p>
     </div>
 
     <div class="card">
       <input id="pdfInput" type="file" accept="application/pdf,.pdf" multiple hidden>
       <section id="choosePane" aria-label="Choose bid documents">
         <div id="dropZone" class="drop-zone">
-          <p>Drop plans and specifications here</p>
+          <p>Drop drawings and specs here</p>
           <button id="btnChoose" class="secondary" type="button">Choose PDFs</button>
         </div>
         <ul id="selectedFiles" class="file-list" aria-label="Selected PDFs" hidden></ul>
-        <details id="termPanel" class="terms">
-          <summary>Find terms <span id="termCount" class="muted"></span></summary>
-          <p class="note">Studio bookmarks and highlights every page where a term appears. Put one term per line, and use <code>|</code> for alternate wording: <code>liquidated damages | LD</code>.</p>
-          <label for="termInput" class="sr-only">Search terms</label>
-          <textarea id="termInput" rows="6" spellcheck="false" placeholder="warranty | guarantee&#10;BACnet&#10;liquidated damages | LD"></textarea>
-          <div class="term-options">
-            <label>Add preset
-              <select id="termPreset"><option value="">Choose…</option></select>
-            </label>
-            <label><input id="termWholeWord" type="checkbox" checked> Whole words</label>
-            <label><input id="termCase" type="checkbox"> Match case</label>
-            <label><input id="termRegex" type="checkbox"> Regular expressions</label>
-          </div>
-        </details>
         <details id="comparePanel" class="terms">
-          <summary>Compare with a previous set <span id="compareCount" class="muted"></span></summary>
-          <p class="note">Choose the earlier issue of the same documents, such as the bid set before an addendum. Studio lists controls tags, plan notes, spec sections, and spec requirements that were added or removed. Use PDFs with selectable text.</p>
+          <summary>Compare with an earlier set <span id="compareCount" class="muted"></span></summary>
+          <p class="note">For addenda. New tags, notes and spec sections get their own bookmarks. Needs PDFs with selectable text.</p>
           <input id="previousInput" type="file" accept="application/pdf,.pdf" multiple hidden>
           <div class="term-options">
-            <button id="btnChoosePrevious" class="secondary" type="button">Choose previous PDFs</button>
+            <button id="btnChoosePrevious" class="secondary" type="button">Choose earlier PDFs</button>
             <button id="btnClearPrevious" class="text-button" type="button" hidden>Clear</button>
           </div>
-          <ul id="previousFiles" class="file-list" aria-label="Previous set PDFs" hidden></ul>
+          <ul id="previousFiles" class="file-list" aria-label="Earlier set PDFs" hidden></ul>
         </details>
-        <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Process</button></div>
-        <p class="privacy">Your PDFs stay on this device.</p>
+        <div class="actions"><button id="btnPrepare" class="primary" type="button" disabled>Build takeoff</button></div>
+        <p class="privacy">Files are processed on this computer and never uploaded.</p>
       </section>
 
       <section id="typePrompt" aria-labelledby="typePromptHeading" hidden>
         <h2 id="typePromptHeading" tabindex="-1">Confirm document type</h2>
-        <p class="handoff">Choose a type for the PDFs the app couldn’t identify.</p>
+        <p class="handoff">Pick a type for each PDF that wasn’t recognized.</p>
         <div id="typeChoices" class="type-choices"></div>
         <div class="actions">
           <button id="btnConfirmTypes" class="primary" type="button" disabled>Continue</button>
@@ -83,7 +68,7 @@
       </section>
 
       <section id="progressStrip" aria-labelledby="progressHeading" hidden>
-        <h2 id="progressHeading" tabindex="-1">Preparing your PDF</h2>
+        <h2 id="progressHeading" tabindex="-1">Building takeoff</h2>
         <p id="activeFileName" class="filename"></p>
         <div class="progress-meta">
           <span id="progressLabel" role="status" aria-live="polite"></span>
@@ -110,31 +95,22 @@
         <div class="deliverables">
           <section class="deliverable" aria-labelledby="forBluebeam">
             <h3 id="forBluebeam">Bluebeam</h3>
-            <p>Bookmarks and highlighted evidence</p>
+            <p>Bookmarks by equipment tag, one highlight per unit</p>
             <button id="btnDownloadPdf" class="primary" type="button">Download PDF</button>
           </section>
           <section class="deliverable" aria-labelledby="forEstimate">
             <h3 id="forEstimate">Estimate</h3>
-            <p>Takeoff, counts, notes, and spec requirements</p>
+            <p>Takeoff, BOM, plan notes and spec requirements</p>
             <button id="btnDownloadWorkbook" class="secondary" type="button">Download Excel workbook</button>
             <button id="btnDownloadTakeoff" class="secondary" type="button" hidden>Download takeoff CSV</button>
-          </section>
-          <section id="proposalGroup" class="deliverable" aria-labelledby="forProposal" hidden>
-            <h3 id="forProposal">Proposal</h3>
-            <p>Draft exclusions and clarifications, each with its source</p>
-            <button id="btnCopyExclusions" class="secondary" type="button">Copy draft exclusions</button>
+            <button id="btnDownloadBom" class="secondary" type="button" hidden>Download BOM CSV</button>
           </section>
         </div>
         <p id="resultWarning" class="warning" hidden></p>
-        <p id="termSummary" class="handoff" hidden></p>
         <p id="changeSummary" class="changes" hidden></p>
-        <p class="handoff">Open the downloaded PDF in Bluebeam Revu and press <kbd>Alt+B</kbd> for bookmarks.<span id="bidReviewHint" hidden> Start with <strong>Bid Review</strong>.</span></p>
+        <p class="handoff">In Revu, <kbd>Alt+B</kbd> opens bookmarks and <kbd>Alt+L</kbd> the Markups list. Sort markups by Subject to count units by type.<span id="bidReviewHint" hidden> Check <strong>Bid Review</strong> before pricing.</span></p>
         <div class="auxiliary">
-          <button id="btnNewFile" class="text-button" type="button">Process another set</button>
-          <details class="reports">
-            <summary>Review processing details</summary>
-            <button id="btnDownloadJson" class="text-button" type="button">Download JSON report</button>
-          </details>
+          <button id="btnNewFile" class="text-button" type="button">Start a new set</button>
         </div>
       </section>
       <p id="processingError" role="alert" class="error" hidden></p>
@@ -142,7 +118,7 @@
     </div>
 
     <div id="auxiliary" class="auxiliary">
-      <button id="btnLoadSample" class="text-button" type="button">Try the sample</button>
+      <button id="btnLoadSample" class="text-button" type="button">Open the sample set</button>
     </div>
     <noscript><p class="error">Enable JavaScript to process PDFs in your browser.</p></noscript>
   </main>

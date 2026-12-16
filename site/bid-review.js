@@ -103,6 +103,9 @@
         if (!own && label === 'Conduit' && /\b(?:FIRE ALARM|LIGHTING|RECEPTACLES?|UTILIT(?:Y|IES)|BRANCH CIRCUITS?)\b/i.test(joined)) continue;
         if (!own && label === 'Responsibility' && (/^NIC$/i.test(match[0]) || !controlsItem.test(joined))) continue;
         if (!own && label === 'Closeout') continue;
+        // A bare schedule column such as "INTERLOCK" is a heading, not a note: without an action
+        // word, an integration note has to name controls or a piece of equipment.
+        if (label === 'Integration' && !action.test(lines[i]) && !lines[i].match(controls) && !/\b[A-Z]{1,5}-\d/.test(lines[i])) continue;
         const sentence = (joined.split(/(?<=[.;])\s+/).find((part) => part.includes(match[0])) || joined)
           .replace(/^\d{1,3}[.)]\s*/, '').replace(/\s+SHALL(?:\s+BE)?\b/i, '').replace(/[.;:]$/, '');
         // Each scope statement is distinct; other topics need one bookmark per keyword on a sheet.

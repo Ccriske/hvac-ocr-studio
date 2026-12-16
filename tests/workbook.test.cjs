@@ -1,7 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { crc32, xlsx, bidReviewSheets } = require('../site/workbook.js');
-const { draftExclusions, exclusionsText } = require('../site/exclusions.js');
 
 const specifications = {
   sections: [{ title: '23 09 23 DDC', number: '23 09 23', notes: new Map([
@@ -35,35 +34,20 @@ test('computes the standard CRC-32 and writes a valid zip directory', () => {
   assert.match(text, /<c r="B2" s="2"><v>2<\/v><\/c>/);
 });
 
-test('builds summary, counts, notes, discrepancy and term sheets', () => {
+test('builds summary, counts, notes and discrepancy sheets', () => {
   const takeoff = { headers: ['Equipment tag', 'Type'], rows: [['AHU-1', 'AHU'], ['VAV-1-01', 'VAV'], ['VAV-1-02', 'VAV']] };
-  const termHits = [
-    { label: 'warranty', pages: [{ pageNumber: 13, reference: '23 09 23', count: 2, context: { before: 'The ', match: 'warranty', after: ' shall' } }] },
-    { label: 'LEED', pages: [] }
-  ];
-  const sheets = bidReviewSheets({ sources: [{ name: 'set.pdf', role: 'combined' }], results, takeoff, specifications, termHits });
+  const sheets = bidReviewSheets({ sources: [{ name: 'set.pdf', role: 'combined' }], results, takeoff, specifications });
   assert.deepEqual(sheets.map((sheet) => sheet.name),
-    ['Summary', 'Takeoff', 'Equipment counts', 'Plan notes', 'Spec requirements', 'Discrepancies', 'Find terms']);
+    ['Summary', 'Takeoff', 'Equipment counts', 'Plan notes', 'Spec requirements', 'Discrepancies']);
   assert.deepEqual(sheets[2].rows, [['AHU', 1, 'AHU-1'], ['VAV', 2, 'VAV-1-01, VAV-1-02']]);
   assert.deepEqual(sheets[3].rows[0], ['Scope & trade responsibilities', 'M-701', 'SMOKE DETECTORS BY OTHERS', 'SMOKE DETECTORS BY OTHERS.', 4]);
   assert.deepEqual(sheets[5].rows[0].slice(0, 2), ['BAS trend interval', '15 minutes']);
-  assert.deepEqual(sheets[6].rows, [['warranty', '23 09 23', 13, 2, 'The warranty shall'], ['LEED', 'Not found', '', 0, '']]);
 });
 
-test('drafts cited exclusions, clarifications and inclusions', () => {
-  const items = draftExclusions({ results, specifications });
-  assert.deepEqual(items.map((item) => [item.kind, item.source]), [
-    ['Exclusion', 'M-701'],
-    ['Clarification', 'Section 23 09 23'],
-    ['Clarification', 'Section 23 09 23'],
-    ['Clarification', 'M-701 / 23 09 23'],
-    ['Inclusion', 'Section 23 09 23']
-  ]);
-  assert.match(items[0].text, /^Excludes work noted as by others.*"SMOKE DETECTORS BY OTHERS"\.$/);
-  assert.match(items[1].text, /^Furnish, install, and wiring responsibilities are per Section 23 09 23/);
-  assert.equal(items[4].text, 'Includes 2 years of warranty per Section 23 09 23.');
-  assert.match(items[3].text, /show 15 minutes and specifications \(23 09 23\) show 5 minutes/);
-  const text = exclusionsText(items);
-  assert.match(text, /^Exclusions\n1\. Excludes/);
-  assert.match(text, /\n\nInclusions\n1\. Includes 2 years/);
+test('uses the BOM in place of equipment counts when there is one', () => {
+  const bom = { headers: ['Type', 'Item'], rows: [['AHU', 'Equipment']] };
+  const takeoff = { headers: ['Equipment tag', 'Type'], rows: [['AHU-1', 'AHU']], bom };
+  const sheets = bidReviewSheets({ results, takeoff, specifications });
+  assert.equal(sheets[2].name, 'BOM');
+  assert.deepEqual(sheets[2].rows, bom.rows);
 });

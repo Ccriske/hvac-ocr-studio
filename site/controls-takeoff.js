@@ -10,10 +10,10 @@
     specification: 'Controls specifications'
   };
 
-  const equipmentFamilies = 'AHU|RTU|VAV|FPVAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|ASD|FTR|CUH|DDCP|HWP|HWB|WRH|CV|CD|B|P';
+  const equipmentFamilies = 'AHU|RTU|VAV|VAVRH|VVRH|VVR|CAV|FPB|FPVAV|FCU|EF|SF|RF|CH|CT|WP|HW|CW|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FSD|FD|SD|VFD|ASD|FTR|CUH|DDCP|HWP|HWB|WRH|CV|CD|B|P';
   // Families that are safe to read without a hyphen ("AHU 1", "VAV2-14"). Short ones such as
   // B, P, CH or SF also appear in notes, pipe labels and areas, so they need the hyphen.
-  const spacedFamilies = 'AHU|RTU|VAV|FPVAV|FCU|HRV|ERV|DOAS|MAU|ACU|EUH|GUH|CRAC|CRAH|VFD|FTR|CUH|DDCP|HWP|HWB|WRH';
+  const spacedFamilies = 'AHU|RTU|VAV|VAVRH|VVRH|FPVAV|FCU|HRV|ERV|DOAS|MAU|ACU|EUH|GUH|CRAC|CRAH|VFD|FTR|CUH|DDCP|HWP|HWB|WRH';
   // Compound numbers (VAV-1-01, VAV-2.03) name separate units, so the suffix is part of the tag.
   const tagNumber = '\\d{1,4}[A-Z]?(?:[-.]\\d{1,3}[A-Z]?)?';
   const notQuantity = '(?!\\s*(?:(?:CFM|GPM|MBH|BTUH|TONS?|HP|KW|VOLTS?|V|PH|HZ|IN|LBS?|SF|FT)\\b|[%"\'°]|[X/]\\s*\\d))';
@@ -37,7 +37,7 @@
   const boilerplate = /\b(?:REFER TO|SEE (?:THE |OTHER )?SHEETS?|GENERAL NOTES SHEETS?|SHOWN ON|PROVIDE A|SHALL)\b/i;
   const controlsSpec = /^SECTION\s+23\s?09\s?\d{2}(?:\.\d{2})?\b/i;
   const equipmentKinds = ['schedule', 'schematic', 'sequence', 'points'];
-  const scheduledEquipment = /^(?:AHU|RTU|VAV|FPVAV|FCU|EF|SF|RF|CH|CT|WP|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FTR|CUH|HWP|HWB|WRH|B|P)-/;
+  const scheduledEquipment = /^(?:AHU|RTU|VAV|VAVRH|VVRH|VVR|CAV|FPB|FPVAV|FCU|EF|SF|RF|CH|CT|WP|HRV|ERV|DOAS|MAU|CU|ACU|HP|UH|EUH|GUH|CRAC|CRAH|FTR|CUH|HWP|HWB|WRH|B|P)-/;
   const reviewTitles = {
     tag: 'Check tag variants',
     scope: 'Confirm existing and demolition scope',
@@ -185,6 +185,7 @@
     }
 
     const rows = [];
+    const units = [];
     const addReview = (kind, tag, refs) => {
       if (!reviewByKind.has(kind)) reviewByKind.set(kind, new Map());
       const pages = reviewByKind.get(kind);
@@ -234,6 +235,12 @@
       const ratings = [...new Set(evidence.filter((ref) => ref.kinds.includes('schedule') && !ref.inferred)
         .map((ref) => scheduleData(ref.text, tag)).filter(Boolean))].join(' | ');
       rows.push([tag, family, ratings, ...equipmentKinds.map(byKind), review.join(' '), '', '']);
+      const anchor = evidence.find((ref) => ref.kinds.includes('schedule') && !ref.inferred) || evidence.find((ref) => !ref.inferred) || evidence[0];
+      units.push({
+        tag, family, ratings, anchor: { pageNumber: anchor.pageNumber, page: anchor.page },
+        sources: equipmentKinds.flatMap((kind) => evidence.filter((ref) => ref.kinds.includes(kind))
+          .map((ref) => ({ kind, pageNumber: ref.pageNumber, inferred: ref.inferred })))
+      });
     }
 
     const reviewGroups = Object.entries(reviewTitles).flatMap(([kind, title]) => {
@@ -243,7 +250,7 @@
         .map((item) => ({ ...item, tags: [...item.tags] }));
       return [{ title, items }];
     });
-    return { references, rows, headers: estimateHeaders, reviewGroups };
+    return { references, rows, units, headers: estimateHeaders, reviewGroups };
   }
 
   function csvCell(value) {
